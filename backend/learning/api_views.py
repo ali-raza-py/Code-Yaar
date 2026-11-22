@@ -10,7 +10,8 @@ from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.core.validators import EmailValidator, URLValidator
+from django.db import IntegrityError, transaction
 from django.db.models import Exists, F, Sum, Count, Q, Avg, Case, When, Value, IntegerField, OuterRef, Subquery, Prefetch, CharField
 from django.db.models.functions import Coalesce
 from django.http import FileResponse, HttpResponse

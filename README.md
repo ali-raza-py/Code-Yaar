@@ -42,21 +42,28 @@ configuration.
 
 ## Development
 
-Create a Python virtual environment at the repository root (`.venv/`), then
-run the API and the web app together (Windows PowerShell):
+Install Python and Node.js, then run the API and the web app together from
+PowerShell.
 
 ```powershell
+.\dev.cmd -Setup       # first run or after dependency changes
 .\dev.cmd              # API on :8000, app on :3000
-.\dev.cmd -Setup       # first run: also install Python and npm dependencies
 .\dev.cmd -BackendPort 8001 -FrontendPort 3001
+.\dev.cmd -Migrate     # apply migrations to an existing database
 ```
 
-The script applies migrations, starts Django
-in a separate "Code Yaar API" window so console emails (verification and reset
-links) stay readable, waits until `/api/health/` answers, then starts
-`next dev`. `Ctrl+C` in the original window stops both. Because
-`ALLOWED_ORIGINS` and `FRONTEND_URL` are derived from the ports actually used,
-`localhost` and `127.0.0.1` both work.
+`-Setup` reuses a working `.venv` or `venv`, or creates `.venv` if needed. It
+installs the backend requirements and the frontend dependencies from the npm
+lockfile. The launcher copies missing environment files from the templates and
+applies migrations automatically when initializing a new local SQLite file.
+To use PostgreSQL, set `DB_ENGINE=postgres` and configure the connection in
+`backend/.env`.
+
+Django runs in a separate "Code Yaar API" window where you can read console
+emails and tracebacks. The launcher starts `next dev` after `/api/health/`
+responds. `Ctrl+C` in the launcher stops both services. The launcher sets
+`NEXT_PUBLIC_API_URL`, `FRONTEND_URL`, and `ALLOWED_ORIGINS` for the selected
+ports. Open the app at the `localhost` URL printed in the terminal.
 
 To run the servers separately:
 
@@ -76,10 +83,10 @@ npm run dev
 
 Copy the relevant `.env.example` to a local environment file and provide values only there. Do not commit secrets.
 
-If the app reports `Failed to fetch`, the browser could not reach the API: start
-it with `.\dev.cmd`, and confirm `ALLOWED_ORIGINS` in `backend/.env` lists the
-exact origin in the address bar (`localhost` and `127.0.0.1` are different
-origins). See `docs/AUTHENTICATION.md` for the full setup.
+If you start the servers separately, set `NEXT_PUBLIC_API_URL` in
+`frontend/.env.local` to the Django API URL and list the exact frontend origin
+in `ALLOWED_ORIGINS` in `backend/.env`. See `docs/AUTHENTICATION.md` for the
+full setup.
 
 Course content is seeded idempotently from the backend:
 

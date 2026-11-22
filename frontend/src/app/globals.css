@@ -94,6 +94,10 @@
 /* ─── Design Tokens ─── */
 
 :root {
+  --font-figtree: 'Figtree Variable', Arial, sans-serif;
+  --font-fraunces: 'Fraunces Variable', Georgia, serif;
+  --font-jetbrains-mono: 'JetBrains Mono Variable', Consolas, monospace;
+
   /* Color — Light (Emerald brand, neutral-first surfaces) */
   --background: oklch(0.992 0.002 160);
   --foreground: oklch(0.22 0.01 250);
