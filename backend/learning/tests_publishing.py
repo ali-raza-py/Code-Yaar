@@ -8,10 +8,11 @@ feeds, and the honest campaign-email pipeline.
 """
 
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from django.contrib.auth.models import User
 from django.core import mail
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -665,9 +666,11 @@ class EmailCampaignTests(BaseAccounts):
 
 class UnsubscribeAndSettingsTests(BaseAccounts):
 
+    @override_settings(BACKEND_URL='https://api.example.test', FRONTEND_URL='https://www.example.test')
     def test_signed_unsubscribe_link_flips_preference(self):
-        token = email_campaigns.unsubscribe_token(self.student)
-        response = self.client.get(f'/api/email/unsubscribe/{token}/')
+        link = urlsplit(email_campaigns.unsubscribe_url(self.student))
+        self.assertEqual((link.scheme, link.netloc), ('https', 'api.example.test'))
+        response = self.client.get(link.path)
         self.assertEqual(response.status_code, 200)
         profile = self.student.profile
         profile.refresh_from_db()  # the view writes through its own instance

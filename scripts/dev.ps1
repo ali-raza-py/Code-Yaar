@@ -442,8 +442,10 @@ try {
 # contain deployment URLs or the default development ports.
 $env:ALLOWED_ORIGINS = "$appUrl,http://127.0.0.1:$FrontendPort"
 $env:FRONTEND_URL = $appUrl
+$env:SITE_URL = $appUrl
 $env:BACKEND_URL = "http://127.0.0.1:$BackendPort"
 $env:NEXT_PUBLIC_API_URL = $apiUrl
+$env:NEXT_PUBLIC_SITE_URL = $appUrl
 # Some tools export a non-boolean DEBUG value such as "release".
 if ($env:DEBUG -and $env:DEBUG -cnotin @('True', 'False')) {
     Remove-Item Env:DEBUG

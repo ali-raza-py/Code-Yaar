@@ -14,10 +14,15 @@ backend/staticfiles/
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
 
 # Node / frontend
 node_modules/
 frontend/.next/
+frontend/.open-next/
+frontend/.wrangler/
+frontend/cloudflare-env.d.ts
 frontend/out/
 frontend/.turbo/
 

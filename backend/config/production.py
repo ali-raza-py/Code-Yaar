@@ -25,16 +25,19 @@ def _csv(name: str) -> list[str]:
 
 def _validate_https_origin(name: str, origin: str) -> None:
     parsed = urlsplit(origin)
+    hostname = (parsed.hostname or '').rstrip('.')
     if (
         parsed.scheme != 'https'
-        or not parsed.netloc
+        or not hostname
+        or hostname in {'localhost', '127.0.0.1', '::1'}
+        or hostname.endswith('.localhost')
         or parsed.path not in ('', '/')
         or parsed.query
         or parsed.fragment
         or parsed.username
         or parsed.password
     ):
-        raise ImproperlyConfigured(f'{name} must contain HTTPS origins without paths.')
+        raise ImproperlyConfigured(f'{name} must contain public HTTPS origins without paths.')
 
 
 DEBUG = False
@@ -50,7 +53,10 @@ if '*' in ALLOWED_HOSTS or any('/' in host or '://' in host for host in ALLOWED_
 
 SITE_URL = _required('SITE_URL').rstrip('/')
 FRONTEND_URL = _required('FRONTEND_URL').rstrip('/')
-for setting_name, url in (('SITE_URL', SITE_URL), ('FRONTEND_URL', FRONTEND_URL)):
+BACKEND_URL = _required('BACKEND_URL').rstrip('/')
+for setting_name, url in (
+    ('SITE_URL', SITE_URL), ('FRONTEND_URL', FRONTEND_URL), ('BACKEND_URL', BACKEND_URL),
+):
     _validate_https_origin(setting_name, url)
 
 CORS_ALLOWED_ORIGINS = _csv(

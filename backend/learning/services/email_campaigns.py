@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from urllib.parse import urljoin
 
 from django.conf import settings
 from django.core import mail
@@ -25,6 +26,7 @@ from django.core.signing import BadSignature, SignatureExpired, dumps, loads
 from django.db import connections
 from django.db.models import Count
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils import timezone
 
 from ..models import (
@@ -65,7 +67,8 @@ def unsubscribe_token(user) -> str:
 
 
 def unsubscribe_url(user) -> str:
-    return f'{settings.FRONTEND_URL}/api/email/unsubscribe/{unsubscribe_token(user)}/'
+    path = reverse('api-email-unsubscribe', kwargs={'token': unsubscribe_token(user)})
+    return urljoin(settings.BACKEND_URL, path)
 
 
 def unpack_unsubscribe_token(token: str):
@@ -163,7 +166,7 @@ def campaign_context(campaign, user, extra=None) -> dict:
         'cta_url': campaign.cta_url or '',
         'cta_label': campaign.cta_label or '',
         'banner_url': (
-            settings.FRONTEND_URL + campaign.banner_image.url if campaign.banner_image else ''
+            urljoin(settings.BACKEND_URL, campaign.banner_image.url) if campaign.banner_image else ''
         ),
         'unsubscribe_url': unsubscribe_url(user),
     }

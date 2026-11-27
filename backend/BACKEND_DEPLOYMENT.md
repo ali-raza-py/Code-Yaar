@@ -74,7 +74,7 @@ Required API environment variable names:
 
 | Purpose | Names |
 |---|---|
-| Django security | `DJANGO_SECRET_KEY` (or `SECRET_KEY`), `DJANGO_ALLOWED_HOSTS` (or `ALLOWED_HOSTS`), `SITE_URL`, `FRONTEND_URL` |
+| Django security | `DJANGO_SECRET_KEY` (or `SECRET_KEY`), `DJANGO_ALLOWED_HOSTS` (or `ALLOWED_HOSTS`), `SITE_URL`, `FRONTEND_URL`, `BACKEND_URL` |
 | Supabase PostgreSQL | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE`, optional `DB_CONN_MAX_AGE` |
 | Browser security | `CORS_ALLOWED_ORIGINS` (or existing `ALLOWED_ORIGINS`), `CSRF_TRUSTED_ORIGINS` |
 | SMTP | `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` or `EMAIL_USE_SSL`, `DEFAULT_FROM_EMAIL` |
