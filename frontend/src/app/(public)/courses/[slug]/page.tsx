@@ -1,19 +1,7 @@
-import { fetchCourseDetailServer, fetchCoursesServer } from '@/lib/server-api';
+import { fetchCourseDetailServer } from '@/lib/server-api';
 import { CourseDetailClient } from '@/components/learning/course-detail-client';
 import { NotFoundError, ServerError } from '@/components/learning/workspace/error-states';
-
-export const revalidate = 600;
-
-export async function generateStaticParams() {
-  try {
-    const courses = await fetchCoursesServer({ page_size: 200 });
-    return courses.map((course: any) => ({ slug: course.slug }));
-  } catch {
-    // API unavailable at build time (e.g. offline): fall back to SSR for
-    // course detail routes instead of failing the build.
-    return [];
-  }
-}
+import type { Course } from '@/types';
 
 export default async function CourseLandingPage({
   params,
@@ -22,7 +10,7 @@ export default async function CourseLandingPage({
 }) {
   const { slug } = await params;
 
-  let course: any = null;
+  let course: Course | null = null;
   let serverError: Error | null = null;
   let notFound = false;
 
@@ -30,7 +18,7 @@ export default async function CourseLandingPage({
     course = await fetchCourseDetailServer(slug);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    const status = (err as any)?.status;
+    const status = err instanceof Error && 'status' in err ? err.status : undefined;
     if (status === 404 || message.startsWith('404')) {
       notFound = true;
     } else {

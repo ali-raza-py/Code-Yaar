@@ -7,9 +7,8 @@
 // Responses are cached by Next.js's fetch cache based on the `cache` option:
 // - `force-cache` (default): cached until next revalidation or tag purge
 // - `no-store`: fresh on every request
-//
-// Public course data changes only when an admin publishes/edits, so a short
-// stale-while-revalidate window is appropriate.
+
+import type { Course } from '@/types';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
 
@@ -108,8 +107,9 @@ export async function fetchCoursesServer(params?: {
   return Array.isArray(data) ? data : (data.results || []);
 }
 
-export async function fetchCourseDetailServer(slug: string): Promise<any> {
-  const res = await serverFetch(`/courses/${encodeURIComponent(slug)}/`);
+export async function fetchCourseDetailServer(slug: string): Promise<Course> {
+  // Course pages render current data without a writable incremental cache.
+  const res = await serverFetch(`/courses/${encodeURIComponent(slug)}/`, { cache: 'no-store' });
   return res.json();
 }
 

@@ -14,14 +14,14 @@ In Cloudflare, open **Workers & Pages**, select the existing frontend Worker, an
 | Production branch | `main` (the repository's default branch) |
 | Node.js | Add `NODE_VERSION=24.22.1` as a build variable |
 
-Allow the default dependency install and keep development dependencies available so Workers Builds can invoke Wrangler. The npm lockfile is in `frontend/`. The build runs Next.js once and produces `.open-next/worker.js` and `.open-next/assets/`. The deploy command consumes that output. `npm run deploy` is the combined command for intentional deployments from a workstation. [Workers Builds configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) · [Build image and Node.js version](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/)
+Allow the default dependency install and keep development dependencies available so Workers Builds can invoke Wrangler. The npm lockfile is in `frontend/`. The build runs Next.js once and produces `.open-next/worker.js` and `.open-next/assets/`. The OpenNext deploy command copies prerendered payloads into the static assets directory before Wrangler uploads it. `npm run deploy` is the combined command for intentional deployments from a workstation. [Workers Builds configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) · [Build image and Node.js version](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/)
 
 ### Synchronize the Worker and its bindings
 
-- Confirm the dashboard Worker's name. The previous repository configuration did not contain a name, so `frontend/wrangler.jsonc` uses `code-yaar`. If the existing Worker has another name, set both `name` and `services[0].service` to that name before enabling deployment. The service binding points back to the same Worker for revalidation.
-- Keep the Worker entry point, assets binding, compatibility date, `nodejs_compat`, and observability in Wrangler. Compare any existing dashboard bindings and Durable Object migration tags with the file and carry forward required settings before deployment. `keep_vars` preserves dashboard runtime variables. Secrets belong in the dashboard and must stay out of Wrangler configuration.
-- Create or select a dedicated R2 bucket for the public Next.js incremental cache. The file expects `code-yaar-next-cache`. If you use a different name, update `r2_buckets[0].bucket_name`. Give deployment credentials permission to populate it. `NEXT_CACHE_DO_QUEUE` uses the Worker's SQLite-backed Durable Object to coordinate the existing 10-minute course-detail revalidation. Wrangler creates the class through its migration. The application uses time-based revalidation, so it needs no on-demand tag-cache binding. [OpenNext caching](https://opennext.js.org/cloudflare/caching) · [R2 pricing](https://developers.cloudflare.com/r2/pricing/)
-- The `IMAGES` binding serves optimized `next/image` requests, including track covers. Confirm Images availability and transformation limits on the account. [OpenNext image optimization](https://opennext.js.org/cloudflare/howtos/image) · [Images pricing](https://developers.cloudflare.com/images/pricing/)
+- Confirm the dashboard Worker's name matches `name` in `frontend/wrangler.jsonc`. The repository uses `code-yaar`.
+- The final Wrangler config uses `.open-next/worker.js`, compatibility date `2026-11-27`, `nodejs_compat`, `ASSETS` at `.open-next/assets`, and `IMAGES` for `next/image`. Observability and `keep_vars` are enabled. [Wrangler configuration](../frontend/wrangler.jsonc)
+- The old `v1` migration created the `DOQueueHandler` class and is recorded in Git at `a6c2c6d`. This configuration submits no Durable Object migration, including no deletion migration. If the dashboard already shows an applied `v1`, leave that namespace and its data in place. [Legacy Durable Object migrations](https://developers.cloudflare.com/durable-objects/reference/durable-object-class-migrations-legacy/)
+- `IMAGES` optimizes images from public assets and the API. Images Free includes 5,000 unique external-image transformations per month. Requests for new transformations after that allowance can fail with `9422`. Keep the account on Images Free for a no-billing deployment. [OpenNext image optimization](https://opennext.js.org/cloudflare/howtos/image) · [Images pricing](https://developers.cloudflare.com/images/pricing/)
 - Cloudflare manages the frontend domains and routes in the dashboard. Keep a record of the current values before configuring the new build. If `workers.dev` is disabled on the existing Worker, add `"workers_dev": false` to Wrangler to retain that setting, since Wrangler defaults to enabling it when no routes are declared. [Wrangler configuration and dashboard synchronization](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth)
 
 ### Set frontend build variables
@@ -36,7 +36,25 @@ Under **Settings → Build → Build Variables and Secrets**, add the following 
 | `NEXT_PUBLIC_SITE_URL` | `https://codeyaar.tech` |
 | `NEXT_PUBLIC_API_URL` | `https://api.codeyaar.tech/api` after DNS, TLS, and Django readiness are confirmed, or the approved public HTTPS Django origin followed by `/api` |
 
-Use an API URL without a trailing slash. Both URLs require HTTPS and a DNS hostname for production builds. Verify the backend's `/api/health/ready/` and `/api/courses/` before building. Next.js can read public course data during the build. At runtime, the Worker also needs access to the Django API for public SSR. The frontend requires no server-only runtime secret. Keep the Django secret key, database URL and credentials, SMTP credentials, and any provider secrets on the backend. [OpenNext environment variables](https://opennext.js.org/cloudflare/howtos/env-vars)
+Use an API URL without a trailing slash. Both URLs require HTTPS and a DNS hostname for production builds. Check the backend's `/api/health/ready/` and `/api/courses/` before releasing. The Worker needs Django at runtime for public SSR. The frontend requires no server-only runtime secret. Keep the Django secret key, database URL and credentials, SMTP credentials, and any provider secrets on the backend. [OpenNext environment variables](https://opennext.js.org/cloudflare/howtos/env-vars)
+
+## Caching on Workers Free
+
+OpenNext stores build-time page payloads in read-only Workers Static Assets. The queue and tag cache use the adapter defaults. Preview and deployment copy the payloads locally and upload them with the other assets. Course details render on request using a `no-store` Django fetch. The earlier 10-minute ISR policy was the only runtime revalidation policy. Public course changes now appear on the next request, with one Django fetch on the normal course-detail path. An unavailable API can affect the course response immediately. Build-time pages refresh with the next build. [OpenNext caching](https://opennext.js.org/cloudflare/caching)
+
+```ts
+import { defineCloudflareConfig } from "@opennextjs/cloudflare";
+import staticAssetsIncrementalCache from "@opennextjs/cloudflare/overrides/incremental-cache/static-assets-incremental-cache";
+
+export default defineCloudflareConfig({
+  incrementalCache: staticAssetsIncrementalCache,
+  enableCacheInterception: true,
+});
+```
+
+The Worker can cache a prerendered sign-in page or an anonymous dashboard shell. Authenticated data comes from Django after the browser authenticates, and public verification and portfolio lookups keep their existing `no-store` behavior. The deployment needs no R2 bucket, Durable Object namespace, or Worker self-reference binding.
+
+Workers Free allows a 64 MiB uncompressed Worker bundle, 20,000 static assets per version, and 25 MiB per asset. Wrangler prints the gzip size for reference. Free runtime limits also include 100,000 Worker requests per day and 10 ms of CPU per request. Local previews and bundle validation cannot establish production CPU or traffic usage. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Bundle-size limit change](https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/)
 
 ### Attach `codeyaar.tech`
 
@@ -76,6 +94,7 @@ npx tsc --noEmit
 npm run build
 npm run cf:build
 test -s .open-next/worker.js && test -d .open-next/assets
+npx opennextjs-cloudflare populateCache local
 npx wrangler deploy --dry-run
 npm run cf-typegen
 npx opennextjs-cloudflare preview
@@ -90,7 +109,7 @@ The last command reuses the bundle that the dry run checked. For a combined buil
 | Missing entry point or assets | Confirm the root directory is `frontend` and the build command is `npm run cf:build`. Inspect the build log for the first error and verify `.open-next/worker.js` and `.open-next/assets` exist before deployment. |
 | Unexpected `observability.issue_detection` | Confirm the build checked out a commit with the corrected `frontend/wrangler.jsonc` and is running the locked Wrangler version. |
 | Missing dependency or cache output | Check that the dependency install ran in `frontend` using `package-lock.json`. If the build failed, resolve that failure before investigating cache notices. |
-| Worker name or cache binding errors | Verify the connected Worker, self-reference service, R2 bucket, and existing Durable Object migration history. Inspect the cache population step if `cf:deploy` fails before upload. |
+| R2 error `10042` or `DOQueueHandler` warning | Confirm Workers Builds checked out the static-assets cache configuration. In the old configuration, OpenNext tried to seed a remote R2 bucket before upload. Its call to Wrangler's temporary platform proxy also warned about an internal Durable Object even though the generated Worker exported the class. |
 | Courses fail to load or browser authentication fails | Confirm the embedded API URL, DNS, TLS, API readiness, exact CORS and CSRF origins, and cookie attributes. Compare server requests in Worker logs with browser requests in DevTools. |
 | Cloudflare Error 1101 | This indicates a Worker exception. Reproduce the exact route while tailing logs. Start with the earliest reported exception and check the stack, bindings, upstream fetch, and runtime compatibility. |
 
@@ -102,7 +121,7 @@ For a rollback, choose a known-good Worker version in **Deployments** or run `np
 
 The lockfile pins Next.js and `eslint-config-next` to `16.4.6`. Vercel lists `16.4.5` as the first Next.js 16 release with the November fixes. OpenNext `1.20.19` requires Next.js `>=16.4.5` on the 16.x line and Wrangler `^4.148.0`. The repository uses Wrangler `4.169.0`. The OpenNext update and targeted transitive updates cleared the additional findings reported by `npm audit`. [Next.js November 2026 security release](https://nextjs.org/blog/november-2026-security-release) · [Next.js 16.4.6 release](https://github.com/vercel/next.js/releases/tag/v16.4.6) · [OpenNext package metadata](https://registry.npmjs.org/@opennextjs%2fcloudflare/1.20.19)
 
-A clean install, TypeScript check, both production builds, and the Wrangler dry run passed with these pins. A local browser loaded `/courses` from the Worker and attempted API calls to `https://api.codeyaar.tech/api`. Backend responses and login on those live domains still need verification. ESLint reports the existing 18 errors and 57 warnings, and the frontend has no configured test suite. The 186 selected Django tests passed. The production system check used dummy credentials and reported `security.W005` and `security.W021` for the current HSTS settings.
+For the static-assets configuration, `npm ci`, `npm audit`, `npx tsc --noEmit`, `npm run cf:build`, and the Wrangler dry run passed. Wrangler reported 10,809.34 KiB uncompressed and 2,012.59 KiB gzip. The largest local asset was 1,027,403 bytes. The local startup profile was about 525 ms. Preview loaded static assets, optimized an image, rendered a public course from Django with `private, no-store`, and sent signed-out dashboard and admin visitors to sign-in. Sixteen focused Django authentication tests passed. The frontend has no configured test suite, and ESLint reports 14 remaining errors and 57 warnings. Backend responses and authentication on the intended live domains still need verification.
 
 ## Production cutover checklist
 
@@ -118,7 +137,7 @@ As of November 28, 2026 (PKT), the apex was delegated to `ns1.dns.host` through 
 ### Cloudflare frontend
 
 - [ ] Confirm the `codeyaar.tech` Cloudflare zone is active. For a standard Cloudflare zone setup, import and compare the existing DNS records, including mail and verification records, before changing registrar delegation to the two nameservers assigned by Cloudflare. Check that the EthioDeploy API records exist in the Cloudflare zone before the authorized switch. [Cloudflare full DNS setup](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/)
-- [ ] Confirm the real frontend Worker name, the `WORKER_SELF_REFERENCE` binding, the `code-yaar-next-cache` R2 bucket, the SQLite Durable Object migration, and Images availability. Match the repository's Worker name and self-reference to the same dashboard Worker.
+- [ ] Confirm the frontend Worker name, `ASSETS` and `IMAGES` bindings, and Images Free availability. Leave existing remote storage resources and migration history intact.
 - [ ] Under **Settings → Build**, confirm branch `main`, root `frontend`, build command `npm run cf:build`, and deploy command `npm run cf:deploy`. Set `NODE_VERSION=24.22.1`, `NEXT_PUBLIC_SITE_URL=https://codeyaar.tech`, and `NEXT_PUBLIC_API_URL=https://api.codeyaar.tech/api` in **Build variables and secrets**. The Worker requires no application runtime secrets. [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)
 - [ ] During the authorized cutover, attach `codeyaar.tech` under **Domains & Routes**. Resolve the existing apex redirect to `www`. If both domains are needed, configure `www` to redirect to the apex or configure both as app origins. Keep the API DNS records and other zone records in place. [Cloudflare Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
 - [ ] Keep the last known-good Worker version available. After an authorized deployment, check the landing and course pages, API target in browser DevTools, and login, reload, refresh, and logout with an approved test account. Verify cookie attributes without recording values and verify SMTP on the intended backend. Roll back the Worker if the release fails its smoke checks.

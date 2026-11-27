@@ -42,9 +42,7 @@ Open **Settings → Build → Build variables and secrets**. Add each row as a p
 | --- | --- | --- | --- | --- | --- |
 | None required | Leave dashboard entries empty for this app | Worker runtime text | No | The Next.js app uses the build-time public URLs. | Cloudflare → Settings → Variables & Secrets |
 
-`ASSETS`, `IMAGES`, `WORKER_SELF_REFERENCE`, `NEXT_INC_CACHE_R2_BUCKET`, and `NEXT_CACHE_DO_QUEUE` are resource bindings declared in `frontend/wrangler.jsonc`. Confirm the Worker name, R2 bucket, and Images availability as described in the [deployment guide](CLOUDFLARE_DEPLOYMENT.md#synchronize-the-worker-and-its-bindings).
-
-The installed adapter supports optional `NEXT_INC_CACHE_R2_PREFIX` (default `incremental-cache`), `NEXT_CACHE_DO_QUEUE_MAX_REVALIDATION`, `NEXT_CACHE_DO_QUEUE_REVALIDATION_TIMEOUT_MS`, `NEXT_CACHE_DO_QUEUE_RETRY_INTERVAL_MS`, `NEXT_CACHE_DO_QUEUE_MAX_RETRIES`, and `NEXT_CACHE_DO_QUEUE_DISABLE_SQLITE`. The current configuration uses their defaults. If you set an R2 prefix, make the same value available to the OpenNext deploy CLI and the Worker, for example through Wrangler `vars`, so the cache writer and reader agree. `OPEN_NEXT_BUILD_ID` and `__OPEN_NEXT_BUILD_ID` come from the adapter and build output.
+`ASSETS` and `IMAGES` are the resource bindings declared in `frontend/wrangler.jsonc`. The read-only prerender cache uses `ASSETS`. The earlier R2 and Durable Object cache settings are obsolete for this configuration. `OPEN_NEXT_BUILD_ID` and `__OPEN_NEXT_BUILD_ID` come from the adapter and build output. [Deployment guide](CLOUDFLARE_DEPLOYMENT.md#synchronize-the-worker-and-its-bindings)
 
 ### Cloudflare runtime secrets
 
@@ -116,7 +114,7 @@ Production accepts `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, and `CORS_ALLOWE
 | `NEXTJS_ENV` | Optional OpenNext local dev selector. Omit it for a production build and production-style preview. |
 | `CLOUDFLARE_ACCESS_CLIENT_ID`, `CLOUDFLARE_ACCESS_CLIENT_SECRET` | Optional deploy-time adapter credentials if Cloudflare Access protects the remote cache-population helper. The repository does not configure that workflow. |
 | `DJANGO_DEBUG` | Mentioned in historical backend audit notes. The active settings use `DEBUG`. |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Historical Django-on-Workers migration proposal. The current frontend uses its Wrangler R2 binding and the separate Django host uses filesystem media storage. |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Historical Django-on-Workers migration proposal. The separate Django host uses filesystem media storage. |
 
 No active Google OAuth provider, callback route, or credential variables were found. SMTP app passwords apply to mail delivery only. Existing Next.js source reads only the two public URLs and framework-managed `NODE_ENV`. The local frontend file contained only the local API setting, and no frontend credential variables appeared in the tracked env templates. Real `.env`, `.env.local`, and `.dev.vars` files are Git-ignored.
 
