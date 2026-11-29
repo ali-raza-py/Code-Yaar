@@ -43,6 +43,7 @@ textbooks/
 
 # Agent/tool scratch output and throwaway backups; never commit these
 .opencode/
+.freebuff/
 *.bak
 *_diff.txt
 
