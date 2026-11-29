@@ -1661,6 +1661,54 @@ export async function downloadAnalyticsCsv(
 }
 
 /**
+ * Community API (Cloudflare Worker) — Resend-based email sending.
+ * Used by the "Send Official Email" Mail Center instead of Django SMTP.
+ * The Worker is at https://api.community.codeyaar.tech and accepts a
+ * Supabase bearer token for authentication (same session as the Django API).
+ */
+const COMMUNITY_API_BASE = (process.env.NEXT_PUBLIC_COMMUNITY_API_URL || 'https://api.community.codeyaar.tech/api/v1').replace(/\/+$/, '');
+
+async function communityRequest(endpoint: string, init: RequestInit = {}): Promise<Response> {
+  let token = getAccessToken();
+  if (!token) token = await refreshAccessToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init.headers as Record<string, string>) || {}),
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return fetch(`${COMMUNITY_API_BASE}/${endpoint.replace(/^\/+/, '')}`, {
+    ...init,
+    headers,
+    credentials: 'include',
+  });
+}
+
+async function communityJson<T = unknown>(endpoint: string, init: RequestInit = {}): Promise<T> {
+  const res = await communityRequest(endpoint, init);
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text || `Community API request failed (${res.status})`);
+  }
+  const body = await res.text();
+  return (body ? JSON.parse(body) : {}) as T;
+}
+
+export const communityApi = {
+  /** Send one or more emails through the Worker's Resend integration. */
+  sendEmail: (data: {
+    to: string[];
+    subject: string;
+    html: string;
+    text: string;
+    idempotency_key?: string;
+  }) =>
+    communityJson<{ success: boolean; data: { results: Array<{ recipient: string; status: string; email_id: string | null; error: string | null }>; accepted: number; failed: number; total: number } }>('/admin/email/send', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+};
+
+/**
  * Download the filtered hackathon registrations as a CSV file. The endpoint
  * streams text/csv, so this bypasses the JSON `request` helper and triggers a
  * browser save with the caller's active access token.

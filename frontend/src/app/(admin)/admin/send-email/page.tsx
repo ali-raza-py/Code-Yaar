@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { adminApi } from "@/lib/admin-api";
+import { adminApi, communityApi } from "@/lib/admin-api";
 import type { EmailTemplateAdmin } from "@/lib/admin-api";
 import { useAuth } from "@/hooks/use-auth";
 import RichTextEditor from "@/components/admin/rich-text-editor";
@@ -125,7 +125,6 @@ function ComposerPageInner() {
   const [testAddress, setTestAddress] = useState("");
   const [testResult, setTestResult] = useState("");
   const [results, setResults] = useState<{ status: string; sent: number; failed: number; pending: number } | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -335,17 +334,24 @@ function ComposerPageInner() {
   async function sendTest() {
     setError("");
     setTestResult("");
-    const id = draftId ?? (await saveDraft());
-    if (!id) return;
     setBusy("test");
     try {
-      const data = await adminApi.campaignTest(id, testAddress.trim() || undefined);
+      const footerHtml = templateFooter
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => `<p>${line}</p>`)
+        .join("");
+      const to = testAddress.trim();
+      const data = await communityApi.sendEmail({
+        to: [to],
+        subject: `[TEST] ${subject.trim()}`,
+        html: bodyHtml + footerHtml,
+        text: plainText,
+        idempotency_key: `test:${to}:${subject.trim()}`,
+      });
       setTestResult(
-        data.ok
-          ? data.status === "sent"
-            ? `Test delivered to ${testAddress.trim() || "your address"} — the SMTP server accepted it.`
-            : "Test rendered only: the configured transport is not a live SMTP backend, so nothing left the server."
-          : `Test failed: ${data.error}`,
+        `Test email accepted by Resend — ${data.data.accepted} accepted, ${data.data.failed} failed. Delivery to the final inbox is confirmed by Resend webhooks, not by the send API alone.`
       );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The test email could not be sent.");
@@ -353,28 +359,6 @@ function ComposerPageInner() {
       setBusy("");
     }
   }
-
-  const pollResults = useCallback(async (id: number) => {
-    try {
-      const [campaign, rows] = await Promise.all([
-        adminApi.getCampaign(id),
-        adminApi.campaignRecipients(id, { page_size: 100 }),
-      ]);
-      const counts = { sent: 0, failed: 0, pending: 0 };
-      for (const row of rows.results) {
-        if (row.status === "sent" || row.status === "render_only") counts.sent += 1;
-        else if (row.status === "failed") counts.failed += 1;
-        else if (row.status === "pending") counts.pending += 1;
-      }
-      setResults({ status: campaign.status, ...counts });
-      if (campaign.status !== "sending" && campaign.status !== "queued" && counts.pending === 0) {
-        if (pollRef.current) clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-    } catch {
-      // Keep polling; a transient failure should not lose the results panel.
-    }
-  }, []);
 
   async function sendNow() {
     setError("");
@@ -392,13 +376,28 @@ function ComposerPageInner() {
     if (!confirmed) return;
     setBusy("send");
     try {
-      await adminApi.campaignSend(id);
-      setNotice("Send accepted. Delivery results appear below as each copy is attempted.");
-      setResults({ status: "queued", sent: 0, failed: 0, pending: recipientCount });
-      if (!pollRef.current) {
-        pollRef.current = setInterval(() => void pollResults(id), 2500);
-      }
-      void pollResults(id);
+      const footerHtml = templateFooter
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => `<p>${line}</p>`)
+        .join("");
+      const html = bodyHtml + footerHtml;
+      const to =
+        mode === "custom"
+          ? customEmails
+          : mode === "multiple"
+            ? Array.from(new Set([...selectedStudents.map((s) => s.email), ...customEmails]))
+            : [selectedStudents[0]!.email];
+      const data = await communityApi.sendEmail({
+        to,
+        subject: subject.trim(),
+        html,
+        text: plainText,
+        idempotency_key: `send:${id}:${subject.trim()}`,
+      });
+      setNotice(`Send accepted. ${data.data.accepted} accepted, ${data.data.failed} failed.`);
+      setResults({ status: "finished", sent: data.data.accepted, failed: data.data.failed, pending: 0 });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The email could not be sent.");
     } finally {
@@ -451,10 +450,6 @@ function ComposerPageInner() {
       setBusy("");
     }
   }
-
-  useEffect(() => () => {
-    if (pollRef.current) clearInterval(pollRef.current);
-  }, []);
 
   if (authLoading || !draftLoaded) {
     return (

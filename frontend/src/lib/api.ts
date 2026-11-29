@@ -17,7 +17,9 @@ import type { Challenge, ChallengeDetail, ChallengeRunResult, ChallengeSubmitRes
  * The frontend only requests actions; Django validates and returns authoritative state.
  */
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
+// Normalize the API base so a trailing slash in NEXT_PUBLIC_API_URL can't
+// produce double slashes (e.g. ``api//me/certificates/``) that break routing.
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api').replace(/\/+$/, '');
 
 const SESSION_HINT_KEY = 'cy_has_session';
 
@@ -444,7 +446,9 @@ async function send(
   if (withAuth && accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;
   }
-  return fetchOrThrow(`${API_BASE}${endpoint}`, {
+  // Join base + endpoint with exactly one slash so callers can pass endpoints
+  // with or without a leading slash without creating ``//`` in the URL.
+  return fetchOrThrow(`${API_BASE}/${endpoint.replace(/^\/+/, '')}`, {
     ...init,
     headers,
     credentials: 'include',
