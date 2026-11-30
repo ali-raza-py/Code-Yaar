@@ -1,0 +1,17 @@
+export interface Env {
+  /** Cloudflare Hyperdrive binding (preferred). */
+  HYPERDRIVE?: Hyperdrive;
+  /** Raw connection string fallback for local dev / no-Hyperdrive envs. */
+  DATABASE_URL?: string;
+  AUTH_SECRET: string;
+  RESEND_API_KEY: string;
+  RESEND_FROM_EMAIL: string;
+  RESEND_FROM_NAME: string;
+  FRONTEND_URL: string;
+  ENVIRONMENT: string;
+  ACCESS_TOKEN_TTL_MINUTES?: string;
+  REFRESH_TOKEN_TTL_DAYS?: string;
+  ALLOWED_ORIGINS?: string;
+}
+
+export type AppEnv = { Bindings: Env; Variables: { userId?: number; role?: string } };

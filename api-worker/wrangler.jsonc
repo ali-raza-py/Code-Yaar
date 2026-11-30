@@ -1,0 +1,40 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "codeyaar-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  // Hyperdrive is the recommended way to reach the existing PostgreSQL
+  // database from Workers. The id is created with:
+  //   wrangler hyperdrive create codeyaar-db --connection-string="<DATABASE_URL>"
+  // Then set the id here (or via `wrangler secret`/env). Raw DATABASE_URL is
+  // kept as a fallback for local dev and for environments without Hyperdrive.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "REPLACE_WITH_HYPERDRIVE_ID"
+    }
+  ],
+  "vars": {
+    "ENVIRONMENT": "development",
+    "RESEND_FROM_EMAIL": "noreply@codeyaar.tech",
+    "RESEND_FROM_NAME": "Code Yaar"
+  },
+  "env": {
+    "staging": {
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "FRONTEND_URL": "https://staging.codeyaar.tech"
+      }
+    },
+    "production": {
+      "vars": {
+        "ENVIRONMENT": "production",
+        "FRONTEND_URL": "https://codeyaar.tech"
+      }
+    }
+  }
+}
