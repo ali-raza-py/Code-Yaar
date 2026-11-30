@@ -21,6 +21,7 @@
   "vars": {
     "DIRECT_DB": "false",
     "ENVIRONMENT": "production",
+    "FRONTEND_URL": "http://localhost:3000",
     "RESEND_FROM_EMAIL": "noreply@codeyaar.tech",
     "RESEND_FROM_NAME": "Code Yaar"
   },
