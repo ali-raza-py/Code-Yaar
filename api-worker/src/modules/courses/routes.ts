@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../../types";
 import { getSql, type Sql } from "../../database/client";
 import { parsePage, paginate } from "../../utils/pagination";
+import { requireAuth } from "../../middleware/auth";
 
 /**
  * Learner-facing catalogue: career tracks, courses, chapters and lessons.
@@ -1096,5 +1097,125 @@ courses.get("/lessons/:slug/", async (c) => {
   const status = progress.get(num(target.id)) ?? "not_started";
   return c.json(lessonDetail(target, exerciseRows, status, prev, next));
 });
+
+/** POST /courses/:slug/enroll/ - enrol the current user in a course (idempotent). */
+courses.post("/courses/:slug/enroll/", requireAuth, async (c) => {
+  const slug = slugSchema.safeParse(c.req.param("slug"));
+  if (!slug.success) return c.json({ detail: "Not found." }, 404);
+  const sql = getSql(c.env);
+  const uid = Number(c.get("userId"));
+
+  const courseRows = await sql`
+    SELECT id FROM learning_course
+    WHERE slug = ${slug.data} AND is_active = true AND is_published = true
+    LIMIT 1
+  `;
+  const course = courseRows[0];
+  if (!course) return c.json({ detail: "Not found." }, 404);
+  const courseId = num(course.id);
+
+  const enrollment = await sql`
+    INSERT INTO learning_enrollment (user_id, course_id, status, enrolled_at, last_activity_at)
+    VALUES (${uid}, ${courseId}, 'active', now(), now())
+    ON CONFLICT (user_id, course_id) DO UPDATE SET status = 'active'
+    RETURNING id, enrolled_at, status
+  `;
+  const row = enrollment[0];
+  if (!row) return c.json({ detail: "Enrolment failed." }, 500);
+  return c.json({
+    id: num(row.id),
+    course: courseId,
+    course_slug: slug.data,
+    status: asText(row.status),
+    enrolled_at: iso(row.enrolled_at),
+  }, 201);
+});
+
+/** POST /lessons/:id/complete/ - mark a lesson complete when all its exercises
+ * are solved (or self-reported for exercise-free lessons), awarding XP once. */
+courses.post("/lessons/:id/complete/", requireAuth, async (c) => {
+  const idParam = c.req.param("id");
+  if (!idParam) return c.json({ detail: "Not found." }, 404);
+  const lessonId = Number.parseInt(idParam, 10);
+  if (!Number.isFinite(lessonId)) {
+    return c.json({ detail: "Not found." }, 404);
+  }
+  const sql = getSql(c.env);
+  const uid = Number(c.get("userId"));
+
+  const lessonRows = await sql`
+    SELECT l.id, l.chapter_id, c.id AS course_id
+    FROM learning_lesson l
+    JOIN learning_chapter ch ON ch.id = l.chapter_id
+    JOIN learning_course c ON c.id = ch.course_id
+    WHERE l.id = ${lessonId} AND l.is_active = true
+      AND ch.is_active = true AND c.is_active = true AND c.is_published = true
+    LIMIT 1
+  `;
+  const lesson = lessonRows[0];
+  if (!lesson) return c.json({ detail: "Not found." }, 404);
+
+  const progress = await loadProgressMap(sql, uid);
+  const already = progress.get(lessonId);
+
+  const totalExercises = await sql`
+    SELECT count(*)::int AS n FROM learning_exercise
+    WHERE lesson_id = ${lessonId} AND is_active = true
+  `;
+  const solvedExercises = await sql`
+    SELECT count(DISTINCT exercise_id)::int AS n FROM learning_exerciseattempt
+    WHERE user_id = ${uid} AND exercise_id IN (
+      SELECT id FROM learning_exercise WHERE lesson_id = ${lessonId} AND is_active = true
+    ) AND status = 'correct'
+  `;
+  const total = num(totalExercises[0]?.n);
+  const solved = num(solvedExercises[0]?.n);
+
+  let status = "in_progress";
+  let xpAwarded = 0;
+  if (already !== "completed" && already !== "mastered") {
+    if (total === 0 || solved >= total) {
+      status = "completed";
+      const xpRows = await sql`
+        SELECT xp_reward FROM learning_lesson WHERE id = ${lessonId}
+      `;
+      xpAwarded = num(xpRows[0]?.xp_reward);
+      await sql`
+        INSERT INTO learning_lessonprogress (user_id, lesson_id, status, time_spent_seconds, video_watched_seconds, completed_at, updated_at)
+        VALUES (${uid}, ${lessonId}, 'completed', 0, 0, now(), now())
+        ON CONFLICT (user_id, lesson_id) DO UPDATE
+        SET status = 'completed', time_spent_seconds = 0, video_watched_seconds = 0, completed_at = now(), updated_at = now()
+      `;
+      await sql`
+        INSERT INTO learning_xptransaction (user_id, amount, action, description, created_at)
+        VALUES (${uid}, ${xpAwarded}, 'lesson_complete',
+          ${'Completed lesson ' + lessonId}, now())
+      `;
+    } else {
+      await sql`
+        INSERT INTO learning_lessonprogress (user_id, lesson_id, status, time_spent_seconds, video_watched_seconds, updated_at)
+        VALUES (${uid}, ${lessonId}, 'in_progress', 0, 0, now())
+        ON CONFLICT (user_id, lesson_id) DO UPDATE
+        SET status = 'in_progress', time_spent_seconds = 0, video_watched_seconds = 0, updated_at = now()
+      `;
+    }
+  } else {
+    status = already;
+  }
+
+  const remaining = Math.max(total - solved, 0);
+  return c.json({
+    status,
+    xp_awarded: xpAwarded,
+    exercises_remaining: remaining,
+    message: status === "completed"
+      ? "Lesson completed."
+      : `Solve ${remaining} more exercise${remaining !== 1 ? "s" : ""} to complete this lesson.`,
+  });
+});
+
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
 
 export default courses;

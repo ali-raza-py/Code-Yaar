@@ -2,12 +2,35 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../../types";
 import { getSql } from "../../database/client";
-import { verifyPassword } from "./password";
+import { verifyPassword, hashPassword } from "./password";
 import { signAccessToken } from "./jwt";
 import { requireAuth } from "../../middleware/auth";
 import { mePayload, type UserRow } from "../users/shared";
+import {
+  sendEmail,
+  verificationEmail,
+  passwordResetEmail,
+} from "./email";
 
 const auth = new Hono<AppEnv>();
+
+const TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+async function hashToken(token: string): Promise<string> {
+  const buf = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(token),
+  );
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function randomToken(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
 
 const credentialsSchema = z.object({
   username: z.string().trim().min(1),
@@ -56,9 +79,10 @@ auth.post("/register/", async (c) => {
   const parts = data.full_name.trim().split(/\s+/);
   const first = parts[0] ?? "";
   const lastName = parts.length > 1 ? parts.slice(1).join(" ") : "";
+  const passwordHash = await hashPassword(data.password);
   const result = await sql`
     INSERT INTO auth_user (username, email, password, first_name, last_name, is_superuser, is_staff, is_active, last_login, date_joined)
-    VALUES (${data.username}, ${data.email}, ${"!"}, ${first}, ${lastName}, false, false, true, null, now())
+    VALUES (${data.username}, ${data.email}, ${passwordHash}, ${first}, ${lastName}, false, false, true, null, now())
     RETURNING id, username, email, first_name, last_name, date_joined, is_staff
   `;
   const user = result[0];
@@ -69,6 +93,18 @@ auth.post("/register/", async (c) => {
     VALUES (${userId}, 'student', false, 0, 0, 1, '', '', '', '', '', '', '', '', '{}', now(), now(), 0, true, true, true, true)
     ON CONFLICT DO NOTHING
   `;
+
+  const rawToken = randomToken();
+  const tokenHash = await hashToken(rawToken);
+  await sql`
+    INSERT INTO learning_emailverificationtoken (user_id, token_hash, created_at, expires_at)
+    VALUES (${userId}, ${tokenHash}, now(), now() + ${TOKEN_TTL_MS} * interval '1 millisecond')
+  `;
+
+  let emailSent = false;
+  const siteUrl = (c.env.SITE_URL ?? "https://codeyaar.tech").replace(/\/+$/, "");
+  const email = await sendEmail(c.env, verificationEmail(data.email, rawToken, siteUrl));
+  if (email.ok) emailSent = true;
 
   return c.json({
     user: {
@@ -83,7 +119,7 @@ auth.post("/register/", async (c) => {
       email_verified: false,
       is_super_admin: false,
     },
-    verification_email_sent: true,
+    verification_email_sent: emailSent,
   }, 201);
 });
 
@@ -150,17 +186,127 @@ auth.post("/token/refresh/", async (c) => {
 
 /** POST /api/auth/verify-email/ — confirms an email verification token. */
 auth.post("/verify-email/", async (c) => {
-  return c.json({ detail: "Email verification is handled by the Django backend." }, 501);
+  const sql = getSql(c.env);
+  const body = await c.req.json().catch(() => ({}));
+  const token = typeof body.token === "string" ? body.token : "";
+  if (!token) {
+    return c.json({ detail: "Token is required." }, 400);
+  }
+  const tokenHash = await hashToken(token);
+  const rows = await sql`
+    SELECT ev.user_id, ev.used_at, ev.expires_at
+    FROM learning_emailverificationtoken ev
+    WHERE ev.token_hash = ${tokenHash}
+    ORDER BY ev.created_at DESC
+    LIMIT 1
+  `;
+  const row = rows[0];
+  if (!row) {
+    return c.json({ detail: "Invalid or expired verification token." }, 400);
+  }
+  if (row.used_at) {
+    return c.json({ detail: "Verification token already used." }, 400);
+  }
+  if (new Date(row.expires_at) < new Date()) {
+    return c.json({ detail: "Verification token expired." }, 400);
+  }
+  const userId = Number(row.user_id);
+  await sql`
+    UPDATE learning_emailverificationtoken SET used_at = now() WHERE user_id = ${userId} AND token_hash = ${tokenHash}
+  `;
+  await sql`
+    UPDATE learning_userprofile SET email_verified = true, email_verified_at = now() WHERE user_id = ${userId}
+  `;
+  await sql`
+    UPDATE auth_user SET email_verified = true WHERE id = ${userId}
+  `;
+
+  const meRows = await sql`
+    SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.is_staff,
+           u.date_joined,
+           p.role, p.email_verified, p.xp_points, p.level,
+           p.email_verified_at, p.last_active_at, p.created_at,
+           p.avatar, p.bio, p.institution, p.education_level,
+           p.github_url, p.linkedin_url,
+           p.notification_preferences, p.location, p.website_url,
+           p.is_profile_public, p.show_badges, p.show_activity, p.show_courses,
+           p.longest_streak
+    FROM auth_user u
+    LEFT JOIN learning_userprofile p ON p.user_id = u.id
+    WHERE u.id = ${userId}
+    LIMIT 1
+  `;
+  const userRow = meRows[0];
+  if (!userRow) return c.json({ detail: "Not found." }, 404);
+  return c.json({ detail: "Email verified.", user: mePayload(userRow as UserRow, userRow as UserRow) });
 });
 
 /** POST /api/auth/password-reset/ — requests a password reset email. */
 auth.post("/password-reset/", async (c) => {
-  return c.json({ detail: "Password reset is handled by the Django backend." }, 501);
+  const sql = getSql(c.env);
+  const body = await c.req.json().catch(() => ({}));
+  const email = typeof body.email === "string" ? body.email.trim() : "";
+  if (!email) {
+    return c.json({ detail: "Email is required." }, 400);
+  }
+  const rows = await sql`
+    SELECT u.id FROM auth_user u WHERE lower(u.email) = ${normalizeEmail(email)} LIMIT 1
+  `;
+  // Always return success to avoid enumerating accounts.
+  const user = rows[0];
+  if (user) {
+    const userId = Number(user.id);
+    const rawToken = randomToken();
+    const tokenHash = await hashToken(rawToken);
+    await sql`
+      INSERT INTO learning_passwordresettoken (user_id, token_hash, created_at, expires_at)
+      VALUES (${userId}, ${tokenHash}, now(), now() + ${TOKEN_TTL_MS} * interval '1 millisecond')
+    `;
+    const siteUrl = (c.env.SITE_URL ?? "https://codeyaar.tech").replace(/\/+$/, "");
+    const emailResult = await sendEmail(c.env, passwordResetEmail(email, rawToken, siteUrl));
+    // Intentionally not surfacing whether the send succeeded.
+    void emailResult;
+  }
+  return c.json({ detail: "If an account exists for that email, a reset link was sent." });
 });
 
 /** POST /api/auth/password-reset/confirm/ — confirms a password reset. */
 auth.post("/password-reset/confirm/", async (c) => {
-  return c.json({ detail: "Password reset confirm is handled by the Django backend." }, 501);
+  const sql = getSql(c.env);
+  const body = await c.req.json().catch(() => ({}));
+  const token = typeof body.token === "string" ? body.token : "";
+  const password = typeof body.password === "string" ? body.password : "";
+  const confirm = typeof body.confirm_password === "string" ? body.confirm_password : "";
+  if (!token || !password || password !== confirm) {
+    return c.json({ detail: "Invalid reset data." }, 400);
+  }
+  if (password.length < 8) {
+    return c.json({ detail: "Password must be at least 8 characters." }, 400);
+  }
+  const tokenHash = await hashToken(token);
+  const rows = await sql`
+    SELECT pr.user_id, pr.used_at, pr.expires_at
+    FROM learning_passwordresettoken pr
+    WHERE pr.token_hash = ${tokenHash}
+    ORDER BY pr.created_at DESC
+    LIMIT 1
+  `;
+  const row = rows[0];
+  if (!row) {
+    return c.json({ detail: "Invalid or expired reset token." }, 400);
+  }
+  if (row.used_at) {
+    return c.json({ detail: "Reset token already used." }, 400);
+  }
+  if (new Date(row.expires_at) < new Date()) {
+    return c.json({ detail: "Reset token expired." }, 400);
+  }
+  const userId = Number(row.user_id);
+  const { hashPassword } = await import("./password");
+  const newHash = await hashPassword(password);
+  await sql`UPDATE auth_user SET password = ${newHash} WHERE id = ${userId}`;
+  await sql`UPDATE learning_passwordresettoken SET used_at = now() WHERE user_id = ${userId} AND token_hash = ${tokenHash}`;
+  return c.json({ detail: "Password reset. You can sign in now." });
 });
 
 /** GET /api/auth/me/ — current user, nested user/profile shape. */
