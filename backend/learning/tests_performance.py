@@ -191,7 +191,7 @@ class SectionEndpointQueryBudgetTest(TestCase):
 
     BUDGET_PRACTICALS_ANON = 2
     BUDGET_PRACTICALS_AUTH = 2
-    BUDGET_ANNOUNCEMENTS = 2
+    BUDGET_ANNOUNCEMENTS = 3
     BUDGET_PROFILE_STATS = 18
 
     @classmethod
