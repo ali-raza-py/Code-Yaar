@@ -4,30 +4,24 @@ import { databaseUrl } from "../config/env";
 
 type Sql = ReturnType<typeof postgres>;
 
-let client: Sql | null = null;
-
 /**
- * One postgres.js client per Worker instance. Hyperdrive already pools
- * connections, so we keep `max` small and disable prepared statements
- * (transaction-pooling friendly, matching the current Supabase setup).
+ * One postgres.js client per request. Cloudflare Workers forbids reusing I/O
+ * objects (sockets, streams) across request handlers, so we must not cache a
+ * client globally. Hyperdrive pools connections behind the connection string,
+ * so a short-lived client per request is cheap and safe.
  */
 export function getSql(env: Env): Sql {
-  if (client) return client;
-  client = postgres(databaseUrl(env), {
-    max: 5,
-    idle_timeout: 20,
+  return postgres(databaseUrl(env), {
+    max: 1,
+    idle_timeout: 10,
     connect_timeout: 10,
     prepare: false,
     fetch_types: false,
   });
-  return client;
 }
 
 export async function closeSql(): Promise<void> {
-  if (client) {
-    await client.end({ timeout: 5 });
-    client = null;
-  }
+  // No global client to close; each request's client is short-lived.
 }
 
 export type { Sql };
