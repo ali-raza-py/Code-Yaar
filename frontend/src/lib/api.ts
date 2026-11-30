@@ -347,7 +347,27 @@ async function fetchOrThrow(url: string, init: RequestInit = {}): Promise<Respon
 let csrfToken: string | null = null;
 let csrfInFlight: Promise<string> | null = null;
 
+/** Read the CSRF token from the cookie Django already set on the response. */
+function csrfFromCookie(): string {
+  if (typeof document === 'undefined') return '';
+  const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+  if (!match) return '';
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
 async function fetchCsrfToken(): Promise<string> {
+  // Django sets the CSRF cookie on the first response. Reading it locally
+  // avoids a blocking network round trip on every fresh page load, where the
+  // session restore used to wait for CSRF + refresh + /me/ in sequence.
+  const cookieToken = csrfFromCookie();
+  if (cookieToken) {
+    csrfToken = cookieToken;
+    return csrfToken;
+  }
   const res = await fetchOrThrow(`${API_BASE}/auth/csrf/`, { credentials: 'include' });
   if (!res.ok) return '';
   const data = (await res.json()) as { csrfToken?: string };
