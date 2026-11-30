@@ -18,11 +18,18 @@ app.get("/api/health/", (c) =>
 
 /** Readiness probe: verifies database connectivity. */
 app.get("/api/health/ready/", async (c) => {
+  console.log("[api] readiness probe start");
   try {
     const { getSql } = await import("./database/client");
-    await getSql(c.env)`SELECT 1 AS ok`;
+    const sql = getSql(c.env);
+    const timeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("db query timed out after 8s")), 8000),
+    );
+    await Promise.race([sql`SELECT 1 AS ok`, timeout]);
+    console.log("[api] readiness probe ok");
     return c.json({ status: "ready" });
   } catch (error) {
+    console.error("[api] readiness check failed:", error);
     return c.json(
       { status: "degraded", detail: "database unreachable" },
       503,

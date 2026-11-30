@@ -3,6 +3,8 @@ export interface Env {
   HYPERDRIVE?: Hyperdrive;
   /** Raw connection string fallback for local dev / no-Hyperdrive envs. */
   DATABASE_URL?: string;
+  /** When "true", bypass Hyperdrive and dial DATABASE_URL directly (diagnostics). */
+  DIRECT_DB?: string;
   AUTH_SECRET: string;
   RESEND_API_KEY: string;
   RESEND_FROM_EMAIL: string;

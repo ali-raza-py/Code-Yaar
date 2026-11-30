@@ -6,6 +6,7 @@ import type { Env } from "../types";
  * local dev or environments without Hyperdrive configured.
  */
 export function databaseUrl(env: Env): string {
+  if (env.DIRECT_DB === "true" && env.DATABASE_URL) return env.DATABASE_URL;
   const url = env.HYPERDRIVE?.connectionString ?? env.DATABASE_URL;
   if (!url) {
     throw new Error("No database configured: set the HYPERDRIVE binding or DATABASE_URL");

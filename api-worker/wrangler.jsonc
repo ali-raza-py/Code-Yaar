@@ -15,11 +15,12 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "REPLACE_WITH_HYPERDRIVE_ID"
+      "id": "d2626cd18c5149f4b7acab0148d3d42c"
     }
   ],
   "vars": {
-    "ENVIRONMENT": "development",
+    "DIRECT_DB": "false",
+    "ENVIRONMENT": "production",
     "RESEND_FROM_EMAIL": "noreply@codeyaar.tech",
     "RESEND_FROM_NAME": "Code Yaar"
   },
