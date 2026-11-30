@@ -8,6 +8,10 @@ export interface Env {
   RESEND_FROM_EMAIL: string;
   RESEND_FROM_NAME: string;
   FRONTEND_URL: string;
+  /** Public backend origin used to build absolute media URLs (Django parity). */
+  BACKEND_URL?: string;
+  /** Public site origin used for shareable verification links. */
+  SITE_URL?: string;
   ENVIRONMENT: string;
   ACCESS_TOKEN_TTL_MINUTES?: string;
   REFRESH_TOKEN_TTL_DAYS?: string;
