@@ -107,15 +107,23 @@ database.setdefault('OPTIONS', {})['sslmode'] = sslmode
 database['OPTIONS']['connect_timeout'] = 5
 
 EMAIL_BACKEND_PATH = _required('EMAIL_BACKEND')
-if not EMAIL_BACKEND_PATH.endswith('smtp.EmailBackend'):
-    raise ImproperlyConfigured('Production email must use the configured SMTP backend.')
-email_options = MAILERS['default'].get('OPTIONS')  # noqa: F405
-if not email_options or not all(
-    email_options.get(key) for key in ('host', 'username', 'password')
-):
-    raise ImproperlyConfigured('SMTP host, username, and password are required.')
-if email_options.get('use_ssl') and email_options.get('use_tls'):
-    raise ImproperlyConfigured('Configure only one of EMAIL_USE_SSL and EMAIL_USE_TLS.')
+RESEND_BACKEND_PATH = 'config.email_backend.ResendEmailBackend'
+is_resend_email = EMAIL_BACKEND_PATH == RESEND_BACKEND_PATH
+if not (EMAIL_BACKEND_PATH.endswith('smtp.EmailBackend') or is_resend_email):
+    raise ImproperlyConfigured(
+        'Production email must use the configured SMTP or Resend backend.'
+    )
+if is_resend_email:
+    if not os.getenv('RESEND_API_KEY', '').strip():
+        raise ImproperlyConfigured('RESEND_API_KEY is required for the Resend backend.')
+else:
+    email_options = MAILERS['default'].get('OPTIONS')  # noqa: F405
+    if not email_options or not all(
+        email_options.get(key) for key in ('host', 'username', 'password')
+    ):
+        raise ImproperlyConfigured('SMTP host, username, and password are required.')
+    if email_options.get('use_ssl') and email_options.get('use_tls'):
+        raise ImproperlyConfigured('Configure only one of EMAIL_USE_SSL and EMAIL_USE_TLS.')
 DEFAULT_FROM_EMAIL = _required('DEFAULT_FROM_EMAIL')
 AUTH_REQUIRE_EMAIL_VERIFICATION = True
 

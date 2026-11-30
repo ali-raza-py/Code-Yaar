@@ -324,6 +324,16 @@ EMAIL_BACKEND_PATH = os.getenv(
     'EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend'
 )
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'Code Yaar <no-reply@codeyaar.dev>')
+# Resend transport (config.email_backend.ResendEmailBackend). Never a secret
+# in code: the key is read from RESEND_API_KEY in the backend environment.
+RESEND_API_KEY = os.getenv('RESEND_API_KEY', '')
+RESEND_FROM_EMAIL = os.getenv('RESEND_FROM_EMAIL', '').strip()
+RESEND_FROM_NAME = os.getenv('RESEND_FROM_NAME', '').strip()
+RESEND_TIMEOUT = int(os.getenv('RESEND_TIMEOUT') or 15)
+if RESEND_FROM_EMAIL and RESEND_FROM_NAME:
+    DEFAULT_FROM_EMAIL = f'{RESEND_FROM_NAME} <{RESEND_FROM_EMAIL}>'
+elif RESEND_FROM_EMAIL:
+    DEFAULT_FROM_EMAIL = RESEND_FROM_EMAIL
 # Reply-to for admin-composed campaign mail only; empty means mail replies go
 # back to the sender address itself. The composer never lets a caller override
 # the From identity — this is the only knob, and it lives here server-side.
