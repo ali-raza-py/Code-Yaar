@@ -1214,8 +1214,250 @@ courses.post("/lessons/:id/complete/", requireAuth, async (c) => {
   });
 });
 
+/** POST /exercises/:id/run/ - run code (honest: sandbox execution is not
+ * available in the Worker; returns 'running' so the client can poll/submit). */
+courses.post("/exercises/:id/run/", requireAuth, async (c) => {
+  const idParam = c.req.param("id");
+  if (!idParam) return c.json({ detail: "Not found." }, 404);
+  const exerciseId = Number.parseInt(idParam, 10);
+  if (!Number.isFinite(exerciseId)) return c.json({ detail: "Not found." }, 404);
+  const sql = getSql(c.env);
+  const uid = Number(c.get("userId"));
+
+  const rows = await sql`
+    SELECT id, exercise_type, language, starter_code
+    FROM learning_exercise
+    WHERE id = ${exerciseId} AND is_active = true
+    LIMIT 1
+  `;
+  const exercise = rows[0];
+  if (!exercise) return c.json({ detail: "Not found." }, 404);
+
+  const body = await c.req.json().catch(() => ({}));
+  const code = typeof body.code === "string" ? body.code : asText(exercise.starter_code);
+
+  const attempt = await sql`
+    INSERT INTO learning_exerciseattempt (user_id, exercise_id, status, submitted_code, output, error_message, feedback, test_results, hints_used, time_spent_seconds, xp_earned, attempt_number, created_at)
+    VALUES (${uid}, ${exerciseId}, 'running', ${code}, '', '', 'Code execution sandbox is not available in this Worker.', '[]', 0, 0, 0,
+      (SELECT COALESCE(MAX(attempt_number), 0) + 1 FROM learning_exerciseattempt
+       WHERE user_id = ${uid} AND exercise_id = ${exerciseId}), now())
+    RETURNING id
+  `;
+
+  return c.json({
+    status: "running",
+    output: "",
+    error: "Code execution sandbox is not available in this Worker; use submit for answer-checkable exercises.",
+    attempt_id: num(attempt[0]?.id),
+  });
+});
+
+/** POST /exercises/:id/submit/ - grade answer-checkable exercises and award XP
+ * once per user + exercise. Code exercises cannot be executed here. */
+courses.post("/exercises/:id/submit/", requireAuth, async (c) => {
+  const idParam = c.req.param("id");
+  if (!idParam) return c.json({ detail: "Not found." }, 404);
+  const exerciseId = Number.parseInt(idParam, 10);
+  if (!Number.isFinite(exerciseId)) return c.json({ detail: "Not found." }, 404);
+  const sql = getSql(c.env);
+  const uid = Number(c.get("userId"));
+
+  const exerciseRows = await sql`
+    SELECT id, exercise_type, language, expected_output, choices, xp_reward,
+           max_attempts, explain, lesson_id
+    FROM learning_exercise
+    WHERE id = ${exerciseId} AND is_active = true
+    LIMIT 1
+  `;
+  const exercise = exerciseRows[0];
+  if (!exercise) return c.json({ detail: "Not found." }, 404);
+
+  const body = await c.req.json().catch(() => ({}));
+  const submissionId = typeof body.submission_id === "string" && body.submission_id
+    ? body.submission_id
+    : null;
+  const code = typeof body.code === "string" ? body.code : "";
+  const selectedAnswer = body.selected_answer;
+  const timeSpent = typeof body.time_spent_seconds === "number"
+    ? body.time_spent_seconds
+    : 0;
+
+  // Idempotent replay.
+  if (submissionId) {
+    const existingRows = await sql`
+      SELECT id, status, feedback, output, error_message, test_results, xp_earned
+      FROM learning_exerciseattempt
+      WHERE submission_id = ${submissionId}
+      LIMIT 1
+    `;
+    const existing = existingRows[0];
+    if (existing) {
+      return c.json({
+        status: existing.status,
+        feedback: existing.feedback,
+        output: existing.output,
+        error: existing.error_message,
+        test_results: existing.test_results ?? [],
+        xp_earned: num(existing.xp_earned),
+        correct_answer: null,
+        explain: asText(exercise.explain),
+        attempt_id: num(existing.id),
+        duplicate: true,
+      });
+    }
+  }
+
+  // Attempt limit.
+  const prior = await sql`
+    SELECT count(*)::int AS n, count(*) FILTER (WHERE status = 'correct')::int AS solved
+    FROM learning_exerciseattempt
+    WHERE user_id = ${uid} AND exercise_id = ${exerciseId}
+  `;
+  const priorCount = num(prior[0]?.n);
+  const alreadySolved = num(prior[0]?.solved) > 0;
+  const maxAttempts = num(exercise.max_attempts);
+  if (maxAttempts > 0 && priorCount >= maxAttempts && !alreadySolved) {
+    return c.json({ detail: "Attempt limit reached for this exercise." }, 400);
+  }
+
+  // Grade.
+  const exerciseType = asText(exercise.exercise_type);
+  let status = "incorrect";
+  let feedback = "";
+  let output = "";
+  let error = "";
+  const testResults: unknown[] = [];
+  let correctAnswer: unknown = null;
+
+  if (exerciseType === "multiple_choice") {
+    const choices = asJsonArray(exercise.choices);
+    const correct = choices.find((c: any) => c.is_correct);
+    correctAnswer = correct ? correct.id : null;
+    status = String(selectedAnswer) === String(correctAnswer) ? "correct" : "incorrect";
+    feedback = status === "correct" ? "Correct answer." : "Incorrect answer.";
+  } else if (exerciseType === "multiple_select") {
+    const choices = asJsonArray(exercise.choices);
+    const correctIds = new Set(choices.filter((c: any) => c.is_correct).map((c: any) => c.id));
+    const submitted = Array.isArray(selectedAnswer) ? selectedAnswer : [selectedAnswer];
+    const submittedIds = new Set(submitted.map(String));
+    status = correctIds.size > 0
+      && [...correctIds].every((id) => submittedIds.has(id))
+      && submittedIds.size === correctIds.size
+      ? "correct" : "incorrect";
+    correctAnswer = [...correctIds];
+    feedback = status === "correct" ? "Correct answer." : "Incorrect answer.";
+  } else if (exerciseType === "fill_blank" || exerciseType === "output_prediction") {
+    correctAnswer = asText(exercise.expected_output);
+    const submitted = String(selectedAnswer ?? code).trim();
+    const expected = correctAnswer ? String(correctAnswer).trim() : "";
+    status = expected && submitted.toLowerCase() === expected.toLowerCase() ? "correct" : "incorrect";
+    feedback = status === "correct" ? "Correct answer." : "Incorrect answer.";
+    output = submitted;
+  } else {
+    // code / debugging: cannot safely execute in the Worker.
+    status = "running";
+    feedback = "Code execution is not available in this Worker; run in a sandboxed environment.";
+    error = "sandbox_unavailable";
+  }
+
+  const xpEarned = status === "correct" && !alreadySolved ? num(exercise.xp_reward) : 0;
+
+  const attempt = await sql`
+    INSERT INTO learning_exerciseattempt (
+      user_id, exercise_id, submission_id, status, submitted_code, selected_answer,
+      output, error_message, feedback, test_results, time_spent_seconds, hints_used, xp_earned,
+      attempt_number, created_at
+    )
+    VALUES (
+      ${uid}, ${exerciseId}, ${submissionId}, ${status}, ${code},
+      ${selectedAnswer != null ? JSON.stringify(selectedAnswer) : null},
+      ${output}, ${error}, ${feedback}, ${JSON.stringify(testResults)}, ${timeSpent},
+      0, ${xpEarned}, ${priorCount + 1}, now()
+    )
+    RETURNING id
+  `;
+  const attemptId = num(attempt[0]?.id);
+
+  // Award XP once per user + exercise.
+  if (xpEarned > 0) {
+    const existingXp = await sql`
+      SELECT id FROM learning_xptransaction
+      WHERE user_id = ${uid} AND action = 'exercise_complete'
+        AND description = ${'Completed exercise ' + exerciseId}
+      LIMIT 1
+    `;
+    if (!existingXp[0]) {
+      await sql`
+        INSERT INTO learning_xptransaction (user_id, amount, action, description, created_at)
+        VALUES (${uid}, ${xpEarned}, 'exercise_complete',
+          ${'Completed exercise ' + exerciseId}, now())
+      `;
+    }
+  }
+
+  return c.json({
+    status,
+    feedback,
+    output,
+    error,
+    test_results: testResults,
+    xp_earned: xpEarned,
+    correct_answer: correctAnswer,
+    explain: asText(exercise.explain),
+    attempt_id: attemptId,
+    duplicate: false,
+  });
+});
+
+/** GET /exercises/:id/hint/ - next available hint. */
+courses.get("/exercises/:id/hint/", requireAuth, async (c) => {
+  const idParam = c.req.param("id");
+  if (!idParam) return c.json({ detail: "Not found." }, 404);
+  const exerciseId = Number.parseInt(idParam, 10);
+  if (!Number.isFinite(exerciseId)) return c.json({ detail: "Not found." }, 404);
+  const sql = getSql(c.env);
+  const uid = Number(c.get("userId"));
+
+  const hintsUsed = await sql`
+    SELECT count(*)::int AS n FROM learning_exerciseattempt
+    WHERE user_id = ${uid} AND exercise_id = ${exerciseId}
+  `;
+  const used = num(hintsUsed[0]?.n);
+
+  const hintRows = await sql`
+    SELECT id, content, "order", reveals_solution, xp_penalty
+    FROM learning_hint
+    WHERE exercise_id = ${exerciseId}
+    ORDER BY "order"
+    LIMIT 1 OFFSET ${used}
+  `;
+  const hint = hintRows[0];
+  if (!hint) {
+    return c.json({ hint: null, message: "No hints available." });
+  }
+  return c.json({
+    hint: asText(hint.content),
+    order: num(hint.order),
+    reveals_solution: Boolean(hint.reveals_solution),
+    xp_penalty: num(hint.xp_penalty),
+  });
+});
+
 function asText(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+function asJsonArray(value: unknown): any[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
 }
 
 export default courses;
