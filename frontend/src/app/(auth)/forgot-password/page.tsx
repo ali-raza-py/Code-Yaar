@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,15 @@ export default function ForgotPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string[] | undefined>();
   const [sent, setSent] = useState(false);
+
+  // Carry the address over from the sign-in page's "reset required" notice so
+  // the person does not have to type it again.
+  useEffect(() => {
+    const prefill = new URLSearchParams(window.location.search).get("email");
+    if (!prefill) return;
+    // Deferred through a microtask so the effect never sets state synchronously.
+    Promise.resolve().then(() => setEmail(prefill));
+  }, []);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

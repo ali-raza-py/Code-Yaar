@@ -12,7 +12,14 @@
  * format fails closed (returns false) rather than being treated as valid.
  */
 
-const DEFAULT_ITERATIONS = 870000;
+/**
+ * Iteration count for new hashes. Existing Django records use 870,000 or
+ * 1,500,000 iterations; the Workers runtime refuses PBKDF2 above 100,000, so
+ * those accounts must reset their password once (see needsPasswordReset).
+ */
+const DEFAULT_ITERATIONS = 100000;
+/** Workerd's hard cap for crypto.subtle PBKDF2. */
+const MAX_VERIFIABLE_ITERATIONS = 100000;
 const ALGO = "pbkdf2_sha256";
 
 function toBase64(bytes: Uint8Array): string {
@@ -72,6 +79,9 @@ export async function verifyPassword(
   if (algo !== ALGO) return false;
   const iterations = Number(iterationsRaw);
   if (!Number.isFinite(iterations) || iterations <= 0) return false;
+  // The Workers WebCrypto implementation refuses PBKDF2 above 100,000
+  // iterations, so a legacy hash cannot be checked here at all.
+  if (iterations > MAX_VERIFIABLE_ITERATIONS) return false;
   const expected = fromBase64(hashB64!);
   const actual = await pbkdf2(password, salt!, iterations);
   return constantTimeEqual(actual, expected);
@@ -95,4 +105,14 @@ export async function hashPassword(
 /** True when a stored hash uses a hasher this module cannot verify. */
 export function needsUnsupportedHasher(stored: string | null | undefined): boolean {
   return !!stored && !stored.startsWith(`${ALGO}$`);
+}
+
+/**
+ * True when the stored hash was created with a higher iteration count than the
+ * Workers runtime can verify. Those accounts must set a new password once.
+ */
+export function needsPasswordReset(stored: string | null | undefined): boolean {
+  if (!stored?.startsWith(`${ALGO}$`)) return false;
+  const iterations = Number(stored.split("$")[1]);
+  return Number.isFinite(iterations) && iterations > MAX_VERIFIABLE_ITERATIONS;
 }

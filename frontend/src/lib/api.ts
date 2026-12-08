@@ -92,18 +92,22 @@ export class ApiError extends Error {
   fieldErrors?: Record<string, string[]>;
   /** Machine-readable code the API may attach (e.g. `token_expired`). */
   code?: string;
+  /** Account address the API named in the error, when it is safe to show. */
+  email?: string;
 
   constructor(
     status: number,
     message: string,
     fieldErrors?: Record<string, string[]>,
-    code?: string
+    code?: string,
+    email?: string
   ) {
     super(message);
     this.status = status;
     this.name = 'ApiError';
     this.fieldErrors = fieldErrors;
     this.code = code;
+    this.email = email;
   }
 }
 
@@ -135,6 +139,7 @@ async function readError(res: Response): Promise<ApiError> {
   let message = `Request failed (${res.status})`;
   let fieldErrors: Record<string, string[]> | undefined;
   let code: string | undefined;
+  let email: string | undefined;
 
   const text = await res.text().catch(() => '');
   if (text) {
@@ -147,6 +152,7 @@ async function readError(res: Response): Promise<ApiError> {
       else if (typeof data.error === 'string') message = data.error;
       else if (fieldErrors) message = Object.values(fieldErrors)[0]?.[0] ?? message;
       if (typeof data.code === 'string') code = data.code;
+      if (typeof data.email === 'string' && data.email) email = data.email;
     } catch {
       // A server error under DEBUG answers with Django's HTML debug page.
       // Rendering that in the UI is noise, so it becomes a short message.
@@ -158,7 +164,7 @@ async function readError(res: Response): Promise<ApiError> {
       }
     }
   }
-  return new ApiError(res.status, message, fieldErrors, code);
+  return new ApiError(res.status, message, fieldErrors, code, email);
 }
 
 /**

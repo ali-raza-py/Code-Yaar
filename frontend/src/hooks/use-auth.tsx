@@ -103,12 +103,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const message = messageFor(caught, "We couldn't sign you in. Please try again.");
       setError(message);
       const code = caught instanceof ApiError ? caught.code : undefined;
+      // The API names the account's real address; prefer it over whatever the
+      // person typed, which may have been a username.
+      const namedEmail = caught instanceof ApiError ? caught.email : undefined;
       return {
         error: message,
         code,
         // The server names the barrier after a correct password; the address the
         // user typed is enough to offer a resend without another round trip.
-        email: code === "email_not_verified" ? identifier.trim() : undefined,
+        email:
+          code === "email_not_verified" || code === "password_reset_required"
+            ? (namedEmail ?? identifier.trim())
+            : undefined,
       };
     }
   }, []);
