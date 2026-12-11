@@ -21,6 +21,7 @@
   "vars": {
     "DIRECT_DB": "false",
     "ENVIRONMENT": "production",
+    "SITE_URL": "https://codeyaar.tech",
     "FRONTEND_URL": "https://codeyaar.tech",
     "ALLOWED_ORIGINS": "https://codeyaar.tech,https://www.codeyaar.tech,https://code-yaar.codeyaar-education.workers.dev",
     "RESEND_FROM_EMAIL": "noreply@codeyaar.tech",
@@ -37,6 +38,7 @@
     "production": {
       "vars": {
         "ENVIRONMENT": "production",
+        "SITE_URL": "https://codeyaar.tech",
         "FRONTEND_URL": "https://codeyaar.tech",
         "ALLOWED_ORIGINS": "https://codeyaar.tech,https://www.codeyaar.tech,https://code-yaar.codeyaar-education.workers.dev"
       }
