@@ -1847,10 +1847,16 @@ class PublicPortfolioSerializer(serializers.ModelSerializer):
                     'completed_at': enrollment.completed_at.isoformat()
                     if enrollment.completed_at else None,
                 })
-                if course.track.pk not in seen_tracks:
-                    seen_tracks.add(course.track.pk)
+            for track in CareerTrack.objects.filter(is_active=True, is_published=True).order_by('order', 'title'):
+                courses = list(track.published_courses)
+                if courses and all(
+                    Enrollment.objects.filter(
+                        user=obj.user, course=course, status='completed',
+                    ).exists()
+                    for course in courses
+                ):
                     tracks_completed.append({
-                        'slug': course.track.slug, 'title': course.track.title,
+                        'slug': track.slug, 'title': track.title,
                     })
         return {
             'visible': True,

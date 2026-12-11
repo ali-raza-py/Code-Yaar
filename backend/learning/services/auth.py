@@ -226,25 +226,23 @@ def _consume_token(model, raw_token):
     """
     if not raw_token:
         return 'invalid', None
-    try:
-        token = model.objects.select_related('user').get(
-            token_hash=hash_auth_token(raw_token)
-        )
-    except model.DoesNotExist:
-        return 'invalid', None
+    token_hash = hash_auth_token(raw_token)
+    with transaction.atomic():
+        try:
+            token = model.objects.select_for_update().select_related('user').get(
+                token_hash=token_hash
+            )
+        except model.DoesNotExist:
+            return 'invalid', None
 
-    if token.used_at is not None:
-        return 'used', token
-    if token.is_expired:
-        return 'expired', token
+        if token.used_at is not None:
+            return 'used', token
+        if token.is_expired:
+            return 'expired', token
 
-    updated = model.objects.filter(pk=token.pk, used_at__isnull=True).update(
-        used_at=timezone.now()
-    )
-    if not updated:
-        return 'used', token
-    token.refresh_from_db(fields=['used_at'])
-    return 'ok', token
+        token.used_at = timezone.now()
+        token.save(update_fields=['used_at'])
+        return 'ok', token
 
 
 def issue_email_verification(user, request=None):
@@ -264,21 +262,22 @@ def issue_email_verification(user, request=None):
 
 def verify_email(raw_token, request=None):
     """Consume a verification token and mark the profile verified."""
-    status, token = _consume_token(EmailVerificationToken, raw_token)
-    if status != 'ok':
-        audit(
-            AuthenticationAuditLog.Event.EMAIL_VERIFICATION_FAILED,
-            request=request,
-            user=getattr(token, 'user', None),
-            metadata={'reason': status},
-        )
-        return status, getattr(token, 'user', None)
+    with transaction.atomic():
+        status, token = _consume_token(EmailVerificationToken, raw_token)
+        if status != 'ok':
+            audit(
+                AuthenticationAuditLog.Event.EMAIL_VERIFICATION_FAILED,
+                request=request,
+                user=getattr(token, 'user', None),
+                metadata={'reason': status},
+            )
+            return status, getattr(token, 'user', None)
 
-    user = token.user
-    profile = get_profile(user)
-    profile.email_verified = True
-    profile.email_verified_at = timezone.now()
-    profile.save(update_fields=['email_verified', 'email_verified_at'])
+        user = token.user
+        profile = get_profile(user)
+        profile.email_verified = True
+        profile.email_verified_at = timezone.now()
+        profile.save(update_fields=['email_verified', 'email_verified_at'])
     audit(
         AuthenticationAuditLog.Event.EMAIL_VERIFIED,
         request=request,
@@ -322,14 +321,15 @@ def issue_password_reset(user, request=None):
 
 def reset_password(raw_token, new_password, request=None):
     """Consume a reset token, set the new password, and revoke sessions."""
-    status, token = _consume_token(PasswordResetToken, raw_token)
-    if status != 'ok':
-        return status, getattr(token, 'user', None)
+    with transaction.atomic():
+        status, token = _consume_token(PasswordResetToken, raw_token)
+        if status != 'ok':
+            return status, getattr(token, 'user', None)
 
-    user = token.user
-    user.set_password(new_password)
-    user.save(update_fields=['password'])
-    revoke_refresh_tokens(user)
+        user = token.user
+        user.set_password(new_password)
+        user.save(update_fields=['password'])
+        revoke_refresh_tokens(user)
     audit(
         AuthenticationAuditLog.Event.PASSWORD_RESET_COMPLETED,
         request=request,

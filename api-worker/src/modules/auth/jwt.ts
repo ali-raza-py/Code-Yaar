@@ -15,6 +15,48 @@ export interface AccessClaims {
   email_verified?: boolean;
 }
 
+export interface RefreshClaims {
+  sub: string;
+  jti: string;
+  expiresAt: Date;
+  token: string;
+}
+
+export async function signRefreshToken(
+  env: Env,
+  subject: string,
+): Promise<RefreshClaims> {
+  const days = Number(env.REFRESH_TOKEN_TTL_DAYS ?? "14");
+  const jti = crypto.randomUUID();
+  const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  const token = await new SignJWT({ jti })
+    .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+    .setIssuer(ISSUER)
+    .setSubject(subject)
+    .setIssuedAt()
+    .setExpirationTime(expires)
+    .sign(secret(env));
+  return { sub: subject, jti, expiresAt: expires, token };
+}
+
+export interface VerifiedRefreshClaims {
+  sub: string;
+  jti: string;
+}
+
+export async function verifyRefreshToken(
+  env: Env,
+  token: string,
+): Promise<VerifiedRefreshClaims | null> {
+  try {
+    const { payload } = await jwtVerify(token, secret(env), { issuer: ISSUER });
+    if (!payload.sub || typeof payload.jti !== "string") return null;
+    return { sub: payload.sub, jti: payload.jti };
+  } catch {
+    return null;
+  }
+}
+
 export async function signAccessToken(
   env: Env,
   claims: AccessClaims,

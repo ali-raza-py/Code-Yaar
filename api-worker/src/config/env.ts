@@ -24,3 +24,33 @@ export function allowedOrigins(env: Env): string[] {
 export function isProduction(env: Env): boolean {
   return env.ENVIRONMENT === "production";
 }
+
+export function applicationBaseUrl(env: Env): string {
+  const value = (
+    env.APP_BASE_URL ??
+    env.SITE_URL ??
+    env.FRONTEND_URL ??
+    (isProduction(env) ? "https://codeyaar.tech" : "http://localhost:3000")
+  ).replace(/\/+$/, "");
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("APP_BASE_URL must be an absolute application origin.");
+  }
+  if (
+    !["http:", "https:"].includes(parsed.protocol) ||
+    !parsed.hostname ||
+    parsed.username ||
+    parsed.password ||
+    (parsed.pathname !== "" && parsed.pathname !== "/") ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new Error("APP_BASE_URL must be an absolute origin without credentials or a path.");
+  }
+  if (isProduction(env) && parsed.protocol !== "https:") {
+    throw new Error("APP_BASE_URL must use HTTPS in production.");
+  }
+  return parsed.origin;
+}

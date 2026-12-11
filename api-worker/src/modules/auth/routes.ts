@@ -3,7 +3,7 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
 import type { AppEnv } from "../../types";
 import { getSql, type Sql } from "../../database/client";
-import { isProduction } from "../../config/env";
+import { applicationBaseUrl, isProduction } from "../../config/env";
 import { verifyPassword, hashPassword, needsPasswordReset } from "./password";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "./jwt";
 import { requireAuth } from "../../middleware/auth";
@@ -161,7 +161,7 @@ auth.post(
       const tokenHash = await hashToken(rawToken);
       await sql`      INSERT INTO learning_emailverificationtoken (user_id, token_hash, created_at, expires_at)      VALUES (${userId}, ${tokenHash}, now(), now() + ${TOKEN_TTL_MS} * interval '1 millisecond')    `;
       let emailSent = false;
-      const siteUrl = (c.env.SITE_URL ?? "https://codeyaar.tech").replace(/\/+$/, "");
+      const siteUrl = applicationBaseUrl(c.env);
       const email = await sendEmail(c.env, verificationEmail(data.email, rawToken, siteUrl));
       if (email.ok) emailSent = true;
       return c.json(
@@ -248,7 +248,6 @@ auth.post(
       sub: String(userId),
       role: effectiveRole,
       email_verified: Boolean(user.email_verified),
-      is_superuser: Boolean(user.is_superuser),
     });
     const refresh = await signRefreshToken(c.env, String(userId));
     await recordOutstandingToken(sql, userId, refresh.jti, refresh.token, refresh.expiresAt);
@@ -335,7 +334,6 @@ auth.post(
       sub: String(userId),
       role: user.role ?? (user.is_staff ? "admin" : "student"),
       email_verified: Boolean(user.email_verified),
-      is_superuser: Boolean(user.is_superuser),
     });
     return c.json({ ...sessionPayload(c.env), access });
   },
@@ -366,7 +364,7 @@ auth.post(
       const rawToken = randomToken();
       const tokenHash = await hashToken(rawToken);
       await sql`      INSERT INTO learning_emailverificationtoken (user_id, token_hash, created_at, expires_at)      VALUES (${userId}, ${tokenHash}, now(), now() + ${TOKEN_TTL_MS} * interval '1 millisecond')    `;
-      const siteUrl = (c.env.SITE_URL ?? "https://codeyaar.tech").replace(/\/+$/, "");
+      const siteUrl = applicationBaseUrl(c.env);
       await sendEmail(c.env, verificationEmail(String(userRow.email), rawToken, siteUrl));
     }
     return c.json({
@@ -434,8 +432,23 @@ auth.post(
       return c.json({ detail: "Verification token expired." }, 400);
     }
     const userId = Number(row.user_id);
-    await sql`    UPDATE learning_emailverificationtoken SET used_at = now() WHERE user_id = ${userId} AND token_hash = ${tokenHash}  `;
-    await sql`    UPDATE learning_userprofile SET email_verified = true, email_verified_at = now() WHERE user_id = ${userId}  `; // `auth_user` is Django's managed table and has no email_verified column;
+    const consumed = await sql.begin(async (tx) => {
+      const consumedRows =
+        await tx`UPDATE learning_emailverificationtoken
+                 SET used_at = now()
+                 WHERE token_hash = ${tokenHash}
+                   AND used_at IS NULL
+                   AND expires_at > now()
+                 RETURNING user_id`;
+      if (!consumedRows[0]) return null;
+      await tx`UPDATE learning_userprofile
+               SET email_verified = true, email_verified_at = now()
+               WHERE user_id = ${userId}`;
+      return consumedRows[0];
+    });
+    if (!consumed) {
+      return c.json({ detail: "Verification token is invalid, expired, or already used." }, 400);
+    }
     // the profile table above is the source of truth for verification state.
     const meRows =
       await sql`    SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.is_staff,           u.date_joined,           p.role, p.email_verified, p.xp_points, p.level,           p.email_verified_at, p.last_active_at, p.created_at,           p.avatar, p.bio, p.institution, p.education_level,           p.github_url, p.linkedin_url,           p.notification_preferences, p.location, p.website_url,           p.is_profile_public, p.show_badges, p.show_activity, p.show_courses,           p.longest_streak    FROM auth_user u    LEFT JOIN learning_userprofile p ON p.user_id = u.id    WHERE u.id = ${userId}    LIMIT 1  `;
@@ -466,8 +479,11 @@ auth.post(
       const userId = Number(user.id);
       const rawToken = randomToken();
       const tokenHash = await hashToken(rawToken);
+      await sql`UPDATE learning_passwordresettoken
+                SET used_at = now()
+                WHERE user_id = ${userId} AND used_at IS NULL`;
       await sql`      INSERT INTO learning_passwordresettoken (user_id, token_hash, created_at, expires_at)      VALUES (${userId}, ${tokenHash}, now(), now() + ${TOKEN_TTL_MS} * interval '1 millisecond')    `;
-      const siteUrl = (c.env.SITE_URL ?? "https://codeyaar.tech").replace(/\/+$/, "");
+      const siteUrl = applicationBaseUrl(c.env);
       const emailResult = await sendEmail(
         c.env,
         passwordResetEmail(String(user.email), rawToken, siteUrl),
@@ -508,8 +524,22 @@ auth.post(
     const userId = Number(row.user_id);
     const { hashPassword } = await import("./password");
     const newHash = await hashPassword(password);
-    await sql`UPDATE auth_user SET password = ${newHash} WHERE id = ${userId}`;
-    await sql`UPDATE learning_passwordresettoken SET used_at = now() WHERE user_id = ${userId} AND token_hash = ${tokenHash}`;
+    const consumed = await sql.begin(async (tx) => {
+      const consumedRows =
+        await tx`UPDATE learning_passwordresettoken
+                 SET used_at = now()
+                 WHERE token_hash = ${tokenHash}
+                   AND used_at IS NULL
+                   AND expires_at > now()
+                 RETURNING user_id`;
+      if (!consumedRows[0]) return null;
+      await tx`UPDATE auth_user SET password = ${newHash} WHERE id = ${userId}`;
+      await tx`DELETE FROM token_blacklist_outstandingtoken WHERE user_id = ${userId}`;
+      return consumedRows[0];
+    });
+    if (!consumed) {
+      return c.json({ detail: "Reset token is invalid, expired, or already used." }, 400);
+    }
     return c.json({ detail: "Password reset. You can sign in now." });
   },
 );

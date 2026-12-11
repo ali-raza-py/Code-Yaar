@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../../types";
 import { getSql, type Sql } from "../../database/client";
 import { parsePage, paginate } from "../../utils/pagination";
-import { requireAuth } from "../../middleware/auth";
+import { requireAuth, requireAdmin } from "../../middleware/auth";
 
 /**
  * Learner-facing catalogue: career tracks, courses, chapters and lessons.
@@ -637,6 +637,61 @@ courses.get("/tracks/:slug/", async (c) => {
   });
 });
 
+courses.post("/tracks/:slug/enroll/", requireAuth, async (c) => {
+  const slug = slugSchema.safeParse(c.req.param("slug"));
+  if (!slug.success) return c.json({ detail: "Not found." }, 404);
+  const sql = getSql(c.env);
+  const uid = Number(c.get("userId"));
+  const trackRows = await sql`
+    SELECT id, title
+    FROM learning_careertrack
+    WHERE slug = ${slug.data} AND is_active = true AND is_published = true
+      AND EXISTS (
+        SELECT 1 FROM learning_course c
+        WHERE c.track_id = learning_careertrack.id
+          AND c.is_active = true AND c.is_published = true
+      )
+    LIMIT 1
+  `;
+  const track = trackRows[0];
+  if (!track) return c.json({ detail: "Track not found or not available." }, 404);
+  const courseRows = await sql`
+    SELECT id, slug
+    FROM learning_course
+    WHERE track_id = ${num(track.id)}
+      AND is_active = true AND is_published = true
+    ORDER BY "order" ASC, title ASC
+  `;
+  if (!courseRows.length) {
+    return c.json({ detail: "This track has no published courses yet." }, 400);
+  }
+  const enrollments = [];
+  for (const course of courseRows) {
+    const rows = await sql`
+      INSERT INTO learning_enrollment (user_id, course_id, status, enrolled_at, last_activity_at)
+      VALUES (${uid}, ${num(course.id)}, 'active', now(), now())
+      ON CONFLICT (user_id, course_id) DO UPDATE
+        SET status = CASE
+          WHEN learning_enrollment.status = 'dropped' THEN 'active'
+          ELSE learning_enrollment.status
+        END,
+        last_activity_at = now()
+      RETURNING id, course_id, status, enrolled_at
+    `;
+    const row = rows[0];
+    if (row) {
+      enrollments.push({
+        id: num(row.id),
+        course: num(row.course_id),
+        course_slug: String(course.slug),
+        status: asText(row.status),
+        enrolled_at: iso(row.enrolled_at),
+      });
+    }
+  }
+  return c.json(enrollments, 200);
+});
+
 // ─── Courses ───────────────────────────────────────────────────────────────
 
 function courseWhere(params: any[], filters: z.infer<typeof catalogueQuery>): string {
@@ -1117,7 +1172,8 @@ courses.post("/courses/:slug/enroll/", requireAuth, async (c) => {
   const enrollment = await sql`
     INSERT INTO learning_enrollment (user_id, course_id, status, enrolled_at, last_activity_at)
     VALUES (${uid}, ${courseId}, 'active', now(), now())
-    ON CONFLICT (user_id, course_id) DO UPDATE SET status = 'active'
+    ON CONFLICT (user_id, course_id) DO UPDATE
+      SET last_activity_at = now()
     RETURNING id, enrolled_at, status
   `;
   const row = enrollment[0];
@@ -1459,5 +1515,146 @@ function asJsonArray(value: unknown): any[] {
   }
   return [];
 }
+
+// ─── Admin career-track CRUD ───────────────────────────────────────────────
+
+courses.get("/admin/tracks/", requireAdmin, async (c) => {
+  const sql = getSql(c.env);
+  const page = parsePage(c);
+  const countRows = await sql`
+    SELECT count(*)::int AS count FROM learning_careertrack
+  `;
+  const rows = await sql`
+    SELECT t.*,
+      (SELECT count(*)::int FROM learning_course c WHERE c.track_id = t.id) AS courses_count,
+      (SELECT count(*)::int FROM learning_course c
+       WHERE c.track_id = t.id AND c.is_active = true AND c.is_published = true) AS published_courses_count
+    FROM learning_careertrack t
+    ORDER BY t."order" ASC, t.title ASC
+    LIMIT ${page.pageSize} OFFSET ${page.offset}
+  `;
+  return c.json(paginate(c, num(countRows[0]?.count), rows.map((track) => ({
+    id: num(track.id),
+    slug: String(track.slug),
+    title: String(track.title),
+    description: String(track.description),
+    icon: String(track.icon ?? ""),
+    category: String(track.category),
+    cover_image: track.cover_image ?? null,
+    learning_objectives: track.learning_objectives ?? [],
+    difficulty: String(track.difficulty),
+    estimated_hours: num(track.estimated_hours),
+    order: num(track.order),
+    is_published: Boolean(track.is_published),
+    is_active: Boolean(track.is_active),
+    created_at: iso(track.created_at),
+    updated_at: iso(track.updated_at),
+    courses_count: num(track.courses_count),
+    published_courses_count: num(track.published_courses_count),
+  })), page));
+});
+
+courses.post("/admin/tracks/", requireAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  if (!title) return c.json({ detail: "Title is required." }, 400);
+  let slug = title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "track";
+  const sql = getSql(c.env);
+  const existing = await sql`SELECT id FROM learning_careertrack WHERE slug = ${slug} LIMIT 1`;
+  if (existing[0]) {
+    slug = `${slug}-${Date.now().toString(36)}`;
+  }
+  const rows = await sql`
+    INSERT INTO learning_careertrack (
+      slug, title, description, icon, category, cover_image,
+      learning_objectives, difficulty, estimated_hours, is_active,
+      is_published, "order", created_at, updated_at
+    ) VALUES (
+      ${slug}, ${title}, ${String(body.description ?? "")},
+      ${String(body.icon ?? "")}, ${String(body.category ?? "other")},
+      ${body.cover_image ?? null},
+      ${JSON.stringify(body.learning_objectives ?? [])}::jsonb,
+      ${String(body.difficulty ?? "beginner")},
+      ${num(body.estimated_hours)}, ${body.is_active !== false},
+      ${body.is_published === true}, ${num(body.order)}, now(), now()
+    )
+    RETURNING *
+  `;
+  return c.json(rows[0], 201);
+});
+
+courses.get("/admin/tracks/:id/", requireAdmin, async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isFinite(id)) return c.json({ detail: "Not found." }, 404);
+  const sql = getSql(c.env);
+  const rows = await sql`SELECT * FROM learning_careertrack WHERE id = ${id} LIMIT 1`;
+  if (!rows[0]) return c.json({ detail: "Not found." }, 404);
+  return c.json(rows[0]);
+});
+
+courses.patch("/admin/tracks/:id/", requireAdmin, async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isFinite(id)) return c.json({ detail: "Not found." }, 404);
+  const body = await c.req.json().catch(() => ({}));
+  const sql = getSql(c.env);
+  const rows = await sql`
+    UPDATE learning_careertrack
+    SET title = COALESCE(${typeof body.title === "string" ? body.title : null}, title),
+        description = COALESCE(${typeof body.description === "string" ? body.description : null}, description),
+        icon = COALESCE(${typeof body.icon === "string" ? body.icon : null}, icon),
+        category = COALESCE(${typeof body.category === "string" ? body.category : null}, category),
+        learning_objectives = COALESCE(${Array.isArray(body.learning_objectives) ? JSON.stringify(body.learning_objectives) : null}::jsonb, learning_objectives),
+        difficulty = COALESCE(${typeof body.difficulty === "string" ? body.difficulty : null}, difficulty),
+        estimated_hours = COALESCE(${body.estimated_hours != null ? num(body.estimated_hours) : null}, estimated_hours),
+        "order" = COALESCE(${body.order != null ? num(body.order) : null}, "order"),
+        is_active = COALESCE(${typeof body.is_active === "boolean" ? body.is_active : null}, is_active),
+        is_published = COALESCE(${typeof body.is_published === "boolean" ? body.is_published : null}, is_published),
+        updated_at = now()
+    WHERE id = ${id}
+    RETURNING *
+  `;
+  if (!rows[0]) return c.json({ detail: "Not found." }, 404);
+  return c.json(rows[0]);
+});
+
+courses.post("/admin/tracks/:id/publish/", requireAdmin, async (c) => {
+  const id = Number(c.req.param("id"));
+  const sql = getSql(c.env);
+  const count = await sql`
+    SELECT count(*)::int AS count FROM learning_course
+    WHERE track_id = ${id} AND is_active = true AND is_published = true
+  `;
+  if (num(count[0]?.count) === 0) {
+    return c.json({ detail: "Add and publish at least one course before publishing this track." }, 400);
+  }
+  const rows = await sql`
+    UPDATE learning_careertrack
+    SET is_published = true, is_active = true, updated_at = now()
+    WHERE id = ${id} RETURNING *
+  `;
+  if (!rows[0]) return c.json({ detail: "Not found." }, 404);
+  return c.json(rows[0]);
+});
+
+courses.post("/admin/tracks/:id/unpublish/", requireAdmin, async (c) => {
+  const id = Number(c.req.param("id"));
+  const sql = getSql(c.env);
+  const rows = await sql`
+    UPDATE learning_careertrack
+    SET is_published = false, updated_at = now()
+    WHERE id = ${id} RETURNING *
+  `;
+  if (!rows[0]) return c.json({ detail: "Not found." }, 404);
+  return c.json(rows[0]);
+});
+
+courses.delete("/admin/tracks/:id/", requireAdmin, async (c) => {
+  const id = Number(c.req.param("id"));
+  const sql = getSql(c.env);
+  const used = await sql`SELECT id FROM learning_course WHERE track_id = ${id} LIMIT 1`;
+  if (used[0]) return c.json({ detail: "Move or archive courses before deleting this track." }, 400);
+  await sql`DELETE FROM learning_careertrack WHERE id = ${id}`;
+  return c.json({ detail: "Track deleted." });
+});
 
 export default courses;

@@ -3031,6 +3031,32 @@ def profile_stats_view(request):
         | Q(xp_points=profile.xp_points, id__lt=profile.id)
     ).count() + 1
 
+    track_summaries = []
+    for track in CareerTrack.objects.filter(is_active=True, is_published=True).order_by('order', 'title'):
+        courses = list(track.published_courses)
+        if not courses:
+            continue
+        course_states = [
+            Enrollment.objects.filter(
+                user=user, course=course,
+            ).first()
+            for course in courses
+        ]
+        enrolled_count = sum(1 for enrollment in course_states if enrollment is not None)
+        completed_count = sum(
+            1 for enrollment in course_states
+            if enrollment is not None and enrollment.status == 'completed'
+        )
+        if enrolled_count:
+            track_summaries.append({
+                'slug': track.slug,
+                'title': track.title,
+                'course_count': len(courses),
+                'enrolled_course_count': enrolled_count,
+                'completed_course_count': completed_count,
+                'progress_percentage': round((completed_count / len(courses)) * 100),
+            })
+
     return Response({
         'user': {
             'id': user.id,
@@ -3076,6 +3102,7 @@ def profile_stats_view(request):
         'skills': skills_data,
         'certifications': certs_data,
         'active_enrollments': active_enrollments_data,
+        'tracks': track_summaries,
         'leaderboard_snapshot': {
             'rank': leaderboard_rank,
             'entries': [
@@ -3353,11 +3380,14 @@ def public_profile_view(request, username):
     ).select_related('course', 'course__track')
     tracks_completed = []
     if profile.show_courses:
-        seen = set()
-        for enrollment in completed_courses:
-            track = enrollment.course.track
-            if track.pk not in seen:
-                seen.add(track.pk)
+        for track in CareerTrack.objects.filter(is_active=True, is_published=True).order_by('order', 'title'):
+            courses = list(track.published_courses)
+            if courses and all(
+                Enrollment.objects.filter(
+                    user=user, course=course, status='completed',
+                ).exists()
+                for course in courses
+            ):
                 tracks_completed.append({'slug': track.slug, 'title': track.title})
 
     badges_data = []

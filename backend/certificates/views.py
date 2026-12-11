@@ -13,7 +13,7 @@ from rest_framework import permissions, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
-from learning.models import Course
+from learning.models import CareerTrack, Course
 from learning.permissions import IsEmailVerified
 
 from . import services
@@ -30,7 +30,7 @@ def resolve_certificate(identifier: str) -> Certificate | None:
         return None
     return Certificate.objects.filter(
         Q(public_id=identifier) | Q(credential_id__iexact=identifier)
-    ).select_related('course').first()
+    ).select_related('course', 'track').first()
 
 
 class _IsOwnerOrStaff(permissions.BasePermission):
@@ -48,7 +48,7 @@ def my_certificates(request):
     """List the current user's issued certificates."""
     certs = (
         Certificate.objects.filter(user=request.user)
-        .select_related('course')
+        .select_related('course', 'track')
         .order_by('-issued_at')
     )
     return Response(CertificateSummarySerializer(certs, many=True, context={'request': request}).data)
@@ -62,6 +62,18 @@ def course_eligibility(request, slug):
     if not course:
         return Response({'detail': 'Course not found.'}, status=status.HTTP_404_NOT_FOUND)
     result = services.check_eligibility(request.user, course)
+    return Response(EligibilitySerializer(result.to_dict()).data)
+
+
+@api_view(['GET'])
+@permission_classes([permissions.IsAuthenticated])
+def track_eligibility(request, slug):
+    track = CareerTrack.objects.filter(
+        slug=slug, is_active=True, is_published=True,
+    ).first()
+    if not track:
+        return Response({'detail': 'Track not found.'}, status=status.HTTP_404_NOT_FOUND)
+    result = services.check_track_eligibility(request.user, track)
     return Response(EligibilitySerializer(result.to_dict()).data)
 
 
@@ -90,6 +102,31 @@ def issue_certificate(request, slug):
             status=status.HTTP_412_PRECONDITION_FAILED,
         )
 
+    return Response(
+        CertificateSummarySerializer(certificate, context={'request': request}).data,
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(['POST'])
+@permission_classes([permissions.IsAuthenticated])
+def issue_track_certificate(request, slug):
+    """Issue a track certificate after server verification of every course."""
+    track = CareerTrack.objects.filter(
+        slug=slug, is_active=True, is_published=True,
+    ).first()
+    if not track:
+        return Response({'detail': 'Track not found.'}, status=status.HTTP_404_NOT_FOUND)
+    try:
+        certificate = services.issue_track_certificate(request.user, track)
+    except services.CertificateNotEligible as exc:
+        return Response(
+            {
+                'detail': 'Track certificate requirements are not yet met.',
+                'eligibility': exc.result.to_dict(),
+            },
+            status=status.HTTP_412_PRECONDITION_FAILED,
+        )
     return Response(
         CertificateSummarySerializer(certificate, context={'request': request}).data,
         status=status.HTTP_201_CREATED,

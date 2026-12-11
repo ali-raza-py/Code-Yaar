@@ -51,11 +51,21 @@ ALLOWED_HOSTS = _csv(
 if '*' in ALLOWED_HOSTS or any('/' in host or '://' in host for host in ALLOWED_HOSTS):
     raise ImproperlyConfigured('ALLOWED_HOSTS must contain hostnames, not wildcards or URLs.')
 
-SITE_URL = _required('SITE_URL').rstrip('/')
-FRONTEND_URL = _required('FRONTEND_URL').rstrip('/')
+APP_BASE_URL = (
+    os.environ.get('APP_BASE_URL', '').strip()
+    or os.environ.get('FRONTEND_URL', '').strip()
+    or os.environ.get('SITE_URL', '').strip()
+).rstrip('/')
+if not APP_BASE_URL:
+    raise ImproperlyConfigured(
+        'APP_BASE_URL, FRONTEND_URL, or SITE_URL must be configured for production.',
+    )
+SITE_URL = APP_BASE_URL
+FRONTEND_URL = APP_BASE_URL
 BACKEND_URL = _required('BACKEND_URL').rstrip('/')
 for setting_name, url in (
-    ('SITE_URL', SITE_URL), ('FRONTEND_URL', FRONTEND_URL), ('BACKEND_URL', BACKEND_URL),
+    ('APP_BASE_URL', APP_BASE_URL), ('SITE_URL', SITE_URL),
+    ('FRONTEND_URL', FRONTEND_URL), ('BACKEND_URL', BACKEND_URL),
 ):
     _validate_https_origin(setting_name, url)
 

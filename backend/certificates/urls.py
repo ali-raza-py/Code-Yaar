@@ -17,6 +17,16 @@ urlpatterns = [
         name='course-issue-certificate',
     ),
     path(
+        'tracks/<slug:slug>/certificate/eligibility/',
+        views.track_eligibility,
+        name='track-eligibility',
+    ),
+    path(
+        'tracks/<slug:slug>/certificate/issue/',
+        views.issue_track_certificate,
+        name='track-issue-certificate',
+    ),
+    path(
         'certificates/verify/<str:public_id>/',
         views.verify_certificate,
         name='verify',

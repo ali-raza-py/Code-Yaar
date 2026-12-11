@@ -6,6 +6,7 @@ import os
 import sys
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -288,7 +289,28 @@ MEDIA_ROOT = BASE_DIR / 'media'
 
 # Public base URL used to build certificate verification links embedded in QR
 # codes. Must be set to the real site origin in production (.env SITE_URL).
-SITE_URL = os.getenv('SITE_URL', 'http://localhost:3000').rstrip('/')
+def _base_url(name: str, default: str) -> str:
+    value = os.getenv(name, default).strip().rstrip('/')
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme not in {'http', 'https'}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.path not in ('', '/')
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise RuntimeError(f'{name} must be an absolute application origin.')
+    return value
+
+# Canonical application origin. APP_BASE_URL is preferred; legacy
+# FRONTEND_URL/SITE_URL remain supported for existing deployments.
+_default_app_base = os.getenv('FRONTEND_URL') or os.getenv('SITE_URL') or (
+    'http://localhost:3000' if DEBUG else 'https://codeyaar.tech'
+)
+APPLICATION_BASE_URL = _base_url('APP_BASE_URL', _default_app_base)
+SITE_URL = APPLICATION_BASE_URL
 
 # Certificate issuance defaults (per-course values override these in the DB).
 CERTIFICATE_DEFAULT_PASSING_SCORE = float(os.getenv('CERT_PASSING_SCORE', '70'))
@@ -296,8 +318,11 @@ CERTIFICATE_DEFAULT_PASSING_SCORE = float(os.getenv('CERT_PASSING_SCORE', '70'))
 # Origins used to build links inside transactional emails. `FRONTEND_URL`
 # must point at the Next.js app; verification/reset links are frontend routes
 # that exchange their token for an API call.
-FRONTEND_URL = os.getenv('FRONTEND_URL', SITE_URL).rstrip('/')
-BACKEND_URL = os.getenv('BACKEND_URL', 'http://127.0.0.1:8000').rstrip('/')
+FRONTEND_URL = APPLICATION_BASE_URL
+BACKEND_URL = _base_url(
+    'BACKEND_URL',
+    os.getenv('BACKEND_URL', 'http://127.0.0.1:8000'),
+)
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration

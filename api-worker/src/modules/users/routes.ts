@@ -547,12 +547,30 @@ users.get("/users/:username/", async (c) => {
 
   const tracksCompleted: Row[] = [];
   if (profile.show_courses) {
-    const seen = new Set<number>();
-    for (const row of completedRows) {
-      const trackId = num(row.track_id);
-      if (seen.has(trackId)) continue;
-      seen.add(trackId);
-      tracksCompleted.push({ slug: row.track_slug, title: row.track_title });
+    const fullTracks =
+      await sql`
+        SELECT t.slug, t.title
+        FROM learning_careertrack t
+        WHERE t.is_active = true AND t.is_published = true
+          AND EXISTS (
+            SELECT 1 FROM learning_course c
+            WHERE c.track_id = t.id AND c.is_active = true AND c.is_published = true
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM learning_course c
+            WHERE c.track_id = t.id AND c.is_active = true AND c.is_published = true
+              AND NOT EXISTS (
+                SELECT 1 FROM learning_enrollment en
+                WHERE en.user_id = ${profileUserId}
+                  AND en.course_id = c.id
+                  AND en.status = 'completed'
+              )
+          )
+        ORDER BY t."order" ASC, t.title ASC
+      `;
+    for (const row of fullTracks) {
+      tracksCompleted.push({ slug: row.slug, title: row.title });
     }
   }
 

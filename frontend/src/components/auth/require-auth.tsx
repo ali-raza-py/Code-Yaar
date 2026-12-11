@@ -97,5 +97,18 @@ export function RedirectIfAuthenticated({ children }: { children: React.ReactNod
 export function readNextPath(fallback = "/dashboard"): string {
   if (typeof window === "undefined") return fallback;
   const next = new URLSearchParams(window.location.search).get("next");
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : fallback;
+  if (!next) return fallback;
+  if (
+    !next.startsWith("/") ||
+    next.startsWith("//") ||
+    next.includes("\\") ||
+    /[\u0000-\u001F\u007F]/.test(next)
+  ) return fallback;
+  try {
+    const resolved = new URL(next, window.location.origin);
+    if (resolved.origin !== window.location.origin) return fallback;
+  } catch {
+    return fallback;
+  }
+  return next;
 }

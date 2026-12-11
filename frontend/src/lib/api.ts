@@ -1617,6 +1617,14 @@ export interface ProfileStatsData {
     progress_percentage: number;
     enrolled_at: string;
   }>;
+  tracks: Array<{
+    slug: string;
+    title: string;
+    course_count: number;
+    enrolled_course_count: number;
+    completed_course_count: number;
+    progress_percentage: number;
+  }>;
   /** Top of the leaderboard plus this learner's standing, computed with the
    * stats request so the dashboard does not fire a second section request. */
   leaderboard_snapshot: {
@@ -1640,6 +1648,9 @@ export interface CertificateSummary {
   course_title: string;
   course: number;
   course_slug: string;
+  track?: number | null;
+  track_slug?: string | null;
+  track_title?: string | null;
   issued_at: string;
   completion_verified_at: string | null;
   final_score: number | null;
@@ -1801,6 +1812,10 @@ export const certificates = {
 
   issue: (courseSlug: string) =>
     request<CertificateSummary>(`/courses/${courseSlug}/certificate/issue/`, { method: 'POST' }),
+  trackEligibility: (trackSlug: string) =>
+    request<CertificateEligibility>(`/tracks/${trackSlug}/certificate/eligibility/`),
+  issueTrack: (trackSlug: string) =>
+    request<CertificateSummary>(`/tracks/${trackSlug}/certificate/issue/`, { method: 'POST' }),
 
   // Public, unauthenticated verification endpoint.
   verify: (publicId: string) =>
