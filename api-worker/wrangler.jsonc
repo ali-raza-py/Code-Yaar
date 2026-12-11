@@ -21,7 +21,8 @@
   "vars": {
     "DIRECT_DB": "false",
     "ENVIRONMENT": "production",
-    "FRONTEND_URL": "http://localhost:3000",
+    "APP_BASE_URL": "https://codeyaar.tech",
+    "FRONTEND_URL": "https://codeyaar.tech",
     "RESEND_FROM_EMAIL": "noreply@codeyaar.tech",
     "RESEND_FROM_NAME": "Code Yaar"
   },

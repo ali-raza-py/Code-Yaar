@@ -10,6 +10,7 @@ from learning.models import (
     Enrollment, LessonProgress, ExerciseAttempt,
     Certification as LearningCertification, UserCertification,
 )
+from learning.services.completion import evaluate_course_completion
 from . import services
 from .models import Certificate, CertificateEvent
 
@@ -137,6 +138,33 @@ class IssuanceTests(CertificateFactoryMixin, TestCase):
         cert = services.issue_certificate(self.user, self.course)
         self.assertIn(cert.credential_id, cert.verification_url())
         self.assertIn('/verify/certificate/', cert.verification_url())
+
+    def test_track_certificate_requires_all_published_courses(self):
+        track = self.course.track
+        track.is_active = True
+        track.is_published = True
+        track.save(update_fields=['is_active', 'is_published'])
+        second, second_lessons = self.make_course(slug='second')
+        second.track = track
+        second.save(update_fields=['track'])
+        second_assessments = self.make_assessment(second, second_lessons)
+        Enrollment.objects.create(user=self.user, course=second)
+
+        evaluate_course_completion(self.user, self.course)
+        evaluate_course_completion(self.user, second)
+        with self.assertRaises(services.CertificateNotEligible):
+            services.issue_track_certificate(self.user, track)
+
+        self.complete_lessons(self.user, second_lessons)
+        self.pass_assessment(self.user, second_assessments, 4)
+        evaluate_course_completion(self.user, second)
+        cert = services.issue_track_certificate(self.user, track)
+        self.assertEqual(cert.track, track)
+        self.assertIsNone(cert.course)
+        self.assertEqual(
+            Certificate.objects.filter(user=self.user, track=track).count(),
+            1,
+        )
 
 
 class RevocationReissueTests(CertificateFactoryMixin, TestCase):

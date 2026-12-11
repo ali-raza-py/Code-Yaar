@@ -143,6 +143,7 @@ export default function DashboardPage() {
   const doneCount = checklist.filter((item) => item.done).length;
   const topLearners = stats?.leaderboard_snapshot.entries ?? [];
   const userRank = stats?.leaderboard_snapshot.rank ?? null;
+  const trackSummaries = stats?.tracks ?? [];
   const courseProgress = Math.max(0, Math.min(100, enrollment?.progress_percentage ?? 0));
   const checklistProgress = Math.round((doneCount / checklist.length) * 100);
 
@@ -232,6 +233,48 @@ export default function DashboardPage() {
                 <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </Link>
             </div>
+          </section>
+
+          <section aria-labelledby="learning-tracks-title" className="card-hairline p-5 sm:p-6">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 id="learning-tracks-title" className="text-lg font-semibold text-foreground">
+                Learning tracks
+              </h2>
+              <Link href="/tracks" className="text-sm font-medium text-primary hover:underline">
+                Browse tracks
+              </Link>
+            </div>
+            {trackSummaries.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                You have not enrolled in a learning track yet.
+              </p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {trackSummaries.map((track) => (
+                  <Link
+                    key={track.slug}
+                    href={`/tracks/${track.slug}`}
+                    className="rounded-lg border border-border p-4 transition-colors hover:border-primary hover:bg-muted/40"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-semibold text-foreground">{track.title}</h3>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {track.completed_course_count} of {track.course_count} courses complete
+                        </p>
+                      </div>
+                      <span className="text-sm font-bold text-primary">{track.progress_percentage}%</span>
+                    </div>
+                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-cta"
+                        style={{ width: `${Math.max(track.progress_percentage, 2)}%` }}
+                      />
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Practice section (honest, no invented quotas) */}

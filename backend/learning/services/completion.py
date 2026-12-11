@@ -91,6 +91,7 @@ def evaluate_course_completion(user, course: Course):
         if is_course_complete(user, course):
             enrollment.status = 'completed'
             enrollment.completed_at = timezone.now()
+            enrollment.save(update_fields=['status', 'completed_at'])
             # Course completion is one of the platform's biggest moments: the
             # fact is committed here, and the notification plus its optional
             # email are scheduled (with the email only actually sent after

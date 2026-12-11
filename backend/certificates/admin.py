@@ -24,10 +24,10 @@ class CertificateAdmin(admin.ModelAdmin):
         'credential_id', 'student_name', 'course_title',
         'status_badge', 'final_score', 'issued_at', 'verify_link',
     ]
-    list_filter = ['status', 'course', 'issued_at']
+    list_filter = ['status', 'course', 'track', 'issued_at']
     search_fields = ['credential_id', 'public_id', 'student_name', 'course_title', 'user__username']
     readonly_fields = [
-        'public_id', 'credential_id', 'user', 'course', 'enrollment',
+        'public_id', 'credential_id', 'user', 'course', 'track', 'enrollment',
         'course_title', 'issued_at', 'completion_verified_at', 'final_score',
         'policy_version', 'supersedes', 'issued_by', 'issued_automatically',
         'pdf_file', 'created_at', 'updated_at',

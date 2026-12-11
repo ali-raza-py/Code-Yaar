@@ -7,6 +7,8 @@ from .qrutil import qr_data_url
 class CertificateSummarySerializer(serializers.ModelSerializer):
     """The learner's own view of an issued certificate."""
     course_slug = serializers.CharField(source='course.slug', read_only=True)
+    track_slug = serializers.CharField(source='track.slug', read_only=True)
+    track_title = serializers.CharField(source='track.title', read_only=True)
     verification_url = serializers.SerializerMethodField()
     pdf_url = serializers.SerializerMethodField()
     png_url = serializers.SerializerMethodField()
@@ -18,7 +20,8 @@ class CertificateSummarySerializer(serializers.ModelSerializer):
         model = Certificate
         fields = [
             'id', 'public_id', 'credential_id', 'student_name', 'course_title',
-            'course', 'course_slug', 'issued_at', 'completion_verified_at',
+            'course', 'course_slug', 'track', 'track_slug', 'track_title',
+            'issued_at', 'completion_verified_at',
             'final_score', 'status', 'is_valid', 'verification_url', 'pdf_url',
             'png_url', 'qr_data_url', 'issuer',
         ]
@@ -56,6 +59,8 @@ class PublicVerificationSerializer(serializers.ModelSerializer):
     verification_url = serializers.SerializerMethodField()
     qr_data_url = serializers.SerializerMethodField()
     final_score = serializers.FloatField(read_only=True)
+    track_slug = serializers.CharField(source='track.slug', read_only=True)
+    track_title = serializers.CharField(source='track.title', read_only=True)
 
     class Meta:
         model = Certificate
@@ -63,6 +68,7 @@ class PublicVerificationSerializer(serializers.ModelSerializer):
             'valid', 'credential_id', 'student_name', 'course_title',
             'issued_at', 'completion_verified_at', 'status',
             'revoked', 'superseded', 'issuer', 'verification_url',
+            'track_slug', 'track_title',
             'qr_data_url', 'final_score',
         ]
 

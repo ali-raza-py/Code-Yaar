@@ -279,6 +279,14 @@ class CareerTrackAdminViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def publish(self, request, pk=None):
         track = self.get_object()
+        published_course_count = track.courses.filter(
+            is_active=True, is_published=True,
+        ).count()
+        if published_course_count == 0:
+            return Response(
+                {'detail': 'Add and publish at least one course before publishing this track.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         track.is_published = True
         track.is_active = True
         track.save(update_fields=['is_published', 'is_active'])

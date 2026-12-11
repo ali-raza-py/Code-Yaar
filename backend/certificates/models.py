@@ -51,6 +51,15 @@ class Certificate(models.Model):
         'learning.Course',
         on_delete=models.CASCADE,
         related_name='certificates',
+        null=True,
+        blank=True,
+    )
+    track = models.ForeignKey(
+        'learning.CareerTrack',
+        on_delete=models.CASCADE,
+        related_name='certificates',
+        null=True,
+        blank=True,
     )
     enrollment = models.ForeignKey(
         'learning.Enrollment',
@@ -131,6 +140,18 @@ class Certificate(models.Model):
                 fields=['user', 'course'],
                 condition=models.Q(status='active'),
                 name='unique_active_certificate_per_learner_course',
+            ),
+            models.UniqueConstraint(
+                fields=['user', 'track'],
+                condition=models.Q(status='active'),
+                name='unique_active_certificate_per_learner_track',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (models.Q(course__isnull=False, track__isnull=True)
+                     | models.Q(course__isnull=True, track__isnull=False))
+                ),
+                name='certificate_exactly_one_completion',
             ),
         ]
 

@@ -5,6 +5,7 @@ import { attachUser } from "./middleware/auth";
 import authRoutes from "./modules/auth/routes";
 import userRoutes from "./modules/users/routes";
 import courseRoutes from "./modules/courses/routes";
+import certificateRoutes from "./modules/certificates/routes";
 
 const app = new Hono<AppEnv>();
 
@@ -40,6 +41,7 @@ app.get("/api/health/ready/", async (c) => {
 app.route("/api/auth", authRoutes);
 app.route("/api", userRoutes);
 app.route("/api", courseRoutes);
+app.route("/api", certificateRoutes);
 
 app.notFound((c) => c.json({ detail: "Not found." }, 404));
 

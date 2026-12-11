@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from learning.models import (
     Course,
+    CareerTrack,
     Enrollment,
     Exercise,
     Lesson,
@@ -21,6 +22,7 @@ from learning.models import (
     UserNotification,
 )
 from learning.services.notifications import notify
+from learning.services.completion import is_course_complete
 
 from .models import Certificate, CertificateEvent
 
@@ -145,6 +147,63 @@ def check_eligibility(user, course: Course) -> EligibilityResult:
         })
 
     result.eligible = all(r['met'] for r in result.requirements) and enrollment is not None
+    return result
+
+
+def check_track_eligibility(user, track: CareerTrack) -> EligibilityResult:
+    """Verify every published course in a track is genuinely complete."""
+    result = EligibilityResult(eligible=False, final_score=None)
+    courses = list(track.published_courses)
+    if not track.is_active or not track.is_published:
+        result.requirements.append({
+            'key': 'track', 'label': 'Published track',
+            'met': False, 'detail': 'This track is not currently published.',
+        })
+        return result
+    if not courses:
+        result.requirements.append({
+            'key': 'courses', 'label': 'Published courses',
+            'met': False, 'detail': 'This track has no published courses.',
+        })
+        return result
+    if not user.is_authenticated:
+        result.requirements.append({
+            'key': 'auth', 'label': 'Signed in',
+            'met': False, 'detail': 'Sign in to earn a track certificate.',
+        })
+        return result
+
+    completed = 0
+    for course in courses:
+        met = is_course_complete(user, course)
+        enrollment = Enrollment.objects.filter(user=user, course=course).first()
+        if met and enrollment and enrollment.status == 'completed':
+            completed += 1
+        result.requirements.append({
+            'key': f'course:{course.slug}',
+            'label': course.title,
+            'met': met,
+            'detail': 'Completed.' if met else 'Not yet completed.',
+        })
+    result.lessons_total = sum(
+        Lesson.objects.filter(
+            chapter__course=course, chapter__is_active=True, is_active=True,
+        ).count()
+        for course in courses
+    )
+    result.lessons_completed = sum(
+        LessonProgress.objects.filter(
+            user=user,
+            lesson__chapter__course=course,
+            lesson__is_active=True,
+            status__in=['completed', 'mastered'],
+        ).count()
+        for course in courses
+    )
+    result.assessment_required = any(c.require_final_assessment for c in courses)
+    result.eligible = completed == len(courses) and all(
+        r['met'] for r in result.requirements
+    )
     return result
 
 
@@ -285,6 +344,68 @@ def issue_certificate(user, course: Course, *, issued_by=None,
     return certificate
 
 
+@transaction.atomic
+def issue_track_certificate(user, track: CareerTrack, *, issued_by=None,
+                            automatically: bool = True) -> Certificate:
+    """Issue a track certificate only after every published course is complete."""
+    result = check_track_eligibility(user, track)
+    if not result.eligible:
+        raise CertificateNotEligible(result)
+
+    existing = Certificate.objects.select_for_update().filter(
+        user=user, track=track,
+        status__in=[Certificate.Status.ACTIVE, Certificate.Status.SUPERSEDED],
+    ).first()
+    if existing:
+        return existing
+
+    student_name = user.get_full_name().strip() or user.username
+    certificate = Certificate.objects.create(
+        user=user,
+        course=None,
+        track=track,
+        enrollment=None,
+        student_name=student_name,
+        course_title=track.title,
+        completion_verified_at=timezone.now(),
+        final_score=None,
+        policy_version=1,
+        issued_by=issued_by,
+        issued_automatically=automatically,
+    )
+    CertificateEvent.objects.create(
+        certificate=certificate,
+        action=CertificateEvent.Action.ISSUED,
+        performed_by=issued_by,
+        reason='All published track course requirements verified.',
+        snapshot=_snapshot(certificate),
+    )
+    notify(
+        user,
+        type=UserNotification.Type.CERTIFICATE_ISSUED,
+        title=f'Track certificate issued: {track.title}',
+        body=(
+            'Your verifiable learning-track Certificate of Completion is ready '
+            f'with credential ID {certificate.credential_id}.'
+        ),
+        link=f'/certificates/{certificate.credential_id}',
+        related_object_type='certificate',
+        related_object_id=certificate.credential_id,
+        dedupe_key=f'track-certificate-issued:{certificate.pk}',
+    )
+    from .pdf import render_certificate_pdf
+    try:
+        certificate.pdf_file.save(
+            f'{certificate.public_id}.pdf',
+            render_certificate_pdf(certificate),
+            save=False,
+        )
+        certificate.save(update_fields=['pdf_file'])
+    except Exception:  # noqa: BLE001
+        pass
+    return certificate
+
+
 def _snapshot(certificate: Certificate) -> dict:
     return {
         'public_id': certificate.public_id,
@@ -323,7 +444,12 @@ def reissue_corrected_certificate(certificate: Certificate, *, performed_by,
     """
     if certificate.status == Certificate.Status.SUPERSEDED:
         raise ValueError('This certificate has already been superseded.')
-    result = check_eligibility(certificate.user, certificate.course)
+    if certificate.course_id:
+        result = check_eligibility(certificate.user, certificate.course)
+        title = certificate.course.title
+    else:
+        result = check_track_eligibility(certificate.user, certificate.track)
+        title = certificate.track.title
     if not result.eligible:
         raise CertificateNotEligible(result)
 
@@ -335,9 +461,10 @@ def reissue_corrected_certificate(certificate: Certificate, *, performed_by,
     corrected = Certificate.objects.create(
         user=certificate.user,
         course=certificate.course,
+        track=certificate.track,
         enrollment=certificate.enrollment,
         student_name=certificate.user.get_full_name().strip() or certificate.user.username,
-        course_title=certificate.course.title,
+        course_title=title,
         final_score=result.final_score,
         policy_version=certificate.policy_version + 1,
         issued_by=performed_by,
