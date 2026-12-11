@@ -67,7 +67,7 @@ export default function LessonDetailPage() {
   }, [lessonId]);
 
   useEffect(() => {
-    load();
+    void Promise.resolve().then(load);
   }, [load]);
 
   const handleSaved = useCallback((saved: StudioLesson) => {

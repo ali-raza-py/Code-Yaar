@@ -808,4 +808,33 @@ users.get("/users/:username/following/", async (c) => {
   });
 });
 
+/** POST /api/account/deletion-request/ — records deletion request for admin review. */
+users.post("/account/deletion-request/", requireAuth, async (c) => {
+  const sql = getSql(c.env);
+  const userId = Number(c.get("userId"));
+  const rows = await sql`
+    UPDATE learning_userprofile
+    SET deletion_requested_at = COALESCE(deletion_requested_at, now()),
+        updated_at = now()
+    WHERE user_id = ${userId}
+    RETURNING deletion_requested_at
+  `;
+  const requestedAt = rows[0]?.deletion_requested_at
+    ? new Date(rows[0].deletion_requested_at).toISOString()
+    : new Date().toISOString();
+
+  await sql`
+    INSERT INTO learning_authenticationauditlog (user_id, event, identifier, metadata, created_at)
+    SELECT u.id, 'profile_updated', u.username, '{"deletion_requested": true}'::jsonb, now()
+    FROM auth_user u
+    WHERE u.id = ${userId}
+  `.catch(() => undefined);
+
+  return c.json({
+    detail:
+      "Your deletion request was recorded. Our team reviews these requests; your account and data stay intact until then.",
+    requested_at: requestedAt,
+  });
+});
+
 export default users;

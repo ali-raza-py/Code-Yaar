@@ -20,6 +20,20 @@ interface ServerError extends Error {
   status: number;
 }
 
+type ApiRecord = Record<string, unknown>;
+
+function isApiRecord(value: unknown): value is ApiRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function resultsFrom(value: unknown): ApiRecord[] {
+  if (Array.isArray(value)) return value.filter(isApiRecord);
+  if (isApiRecord(value) && Array.isArray(value.results)) {
+    return value.results.filter(isApiRecord);
+  }
+  return [];
+}
+
 async function readErrorBody(res: Response): Promise<ServerError> {
   let message = `API request failed with status ${res.status}`;
   try {
@@ -94,7 +108,7 @@ export async function fetchCoursesServer(params?: {
   language?: string;
   search?: string;
   page_size?: number;
-}): Promise<any[]> {
+}): Promise<ApiRecord[]> {
   const query = new URLSearchParams();
   if (params?.track) query.set('track', params.track);
   if (params?.difficulty) query.set('difficulty', params.difficulty);
@@ -104,7 +118,7 @@ export async function fetchCoursesServer(params?: {
   const qs = query.toString();
   const res = await serverFetch(`/courses/${qs ? `?${qs}` : ''}`);
   const data = await res.json();
-  return Array.isArray(data) ? data : (data.results || []);
+  return resultsFrom(data);
 }
 
 export async function fetchCourseDetailServer(slug: string): Promise<Course> {
@@ -113,53 +127,57 @@ export async function fetchCourseDetailServer(slug: string): Promise<Course> {
   return res.json();
 }
 
-export async function fetchChaptersServer(courseSlug: string): Promise<any[]> {
+export async function fetchChaptersServer(courseSlug: string): Promise<ApiRecord[]> {
   const res = await serverFetch(`/courses/${encodeURIComponent(courseSlug)}/chapters/`);
   const data = await res.json();
-  return Array.isArray(data) ? data : (data.results || []);
+  return resultsFrom(data);
 }
 
-export async function fetchLessonsServer(courseSlug: string): Promise<any[]> {
+export async function fetchLessonsServer(courseSlug: string): Promise<ApiRecord[]> {
   const res = await serverFetch(`/courses/${encodeURIComponent(courseSlug)}/lessons/`);
   const data = await res.json();
-  return Array.isArray(data) ? data : (data.results || []);
+  return resultsFrom(data);
 }
 
-export async function fetchLessonDetailServer(courseSlug: string, lessonSlug: string): Promise<any> {
+export async function fetchLessonDetailServer(courseSlug: string, lessonSlug: string): Promise<ApiRecord> {
   const res = await serverFetch(`/courses/${encodeURIComponent(courseSlug)}/lessons/${encodeURIComponent(lessonSlug)}/`);
-  return res.json();
+  const data: unknown = await res.json();
+  if (!isApiRecord(data)) throw new Error("Lesson API returned an invalid response.");
+  return data;
 }
 
-export async function fetchExercisesServer(lessonId: number): Promise<any[]> {
+export async function fetchExercisesServer(lessonId: number): Promise<ApiRecord[]> {
   const res = await serverFetch(`/lessons/${lessonId}/exercises/`);
   const data = await res.json();
-  return Array.isArray(data) ? data : (data.results || []);
+  return resultsFrom(data);
 }
 
-export async function fetchLeaderboardServer(params?: { limit?: number; offset?: number }): Promise<any> {
+export async function fetchLeaderboardServer(params?: { limit?: number; offset?: number }): Promise<ApiRecord> {
   const query = new URLSearchParams();
   if (params?.limit) query.set('limit', String(params.limit));
   if (params?.offset) query.set('offset', String(params.offset));
   const qs = query.toString();
   const res = await serverFetch(`/leaderboard/${qs ? `?${qs}` : ''}`);
-  return res.json();
+  const data: unknown = await res.json();
+  if (!isApiRecord(data)) throw new Error("Leaderboard API returned an invalid response.");
+  return data;
 }
 
-export async function fetchTracksServer(params?: { category?: string; search?: string }): Promise<any[]> {
+export async function fetchTracksServer(params?: { category?: string; search?: string }): Promise<ApiRecord[]> {
   const query = new URLSearchParams();
   if (params?.category) query.set('category', params.category);
   if (params?.search) query.set('search', params.search);
   const qs = query.toString();
   const res = await serverFetch(`/tracks/${qs ? `?${qs}` : ''}`);
   const data = await res.json();
-  return Array.isArray(data) ? data : (data.results || []);
+  return resultsFrom(data);
 }
 
-export async function fetchAnnouncementsServer(params?: { category?: string }): Promise<any[]> {
+export async function fetchAnnouncementsServer(params?: { category?: string }): Promise<ApiRecord[]> {
   const query = new URLSearchParams();
   if (params?.category) query.set('category', params.category);
   const qs = query.toString();
   const res = await serverFetch(`/announcements/${qs ? `?${qs}` : ''}`);
   const data = await res.json();
-  return Array.isArray(data) ? data : (data.results || []);
+  return resultsFrom(data);
 }

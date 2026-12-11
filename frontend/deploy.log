@@ -1,0 +1,36 @@
+
+ ⛅️ wrangler 4.169.0 (update available 4.169.1)
+───────────────────────────────────────────────
+OpenNext project detected, calling `opennextjs-cloudflare deploy`
+
+┌──────────────────────────────┐
+│ OpenNext — Cloudflare deploy │
+└──────────────────────────────┘
+
+WARN OpenNext is not fully compatible with Windows.
+WARN For optimal performance, it is recommended to use Windows Subsystem for Linux (WSL).
+WARN While OpenNext may function on Windows, it could encounter unpredictable failures during runtime.
+
+Populating Workers static assets...
+Successfully populated static assets cache
+Tag cache does not need populating
+
+ ⛅️ wrangler 4.169.0 (update available 4.169.1)
+───────────────────────────────────────────────
+🌀 Building list of assets...
+✨ Read 470 files from the assets directory C:\Users\HP\Code-Yaar\frontend\.open-next\assets
+🌀 Starting asset upload...
+No updated asset files to upload. Proceeding with deployment...
+Total Upload: 10810.52 KiB / gzip: 2013.02 KiB
+Worker Startup Time: 239 ms
+Your Worker has access to the following bindings:
+Binding            Resource      
+env.IMAGES         Images        
+env.ASSETS         Assets        
+
+Uploaded code-yaar (22.72 sec)
+Deployed code-yaar triggers (2.18 sec)
+  https://code-yaar.codeyaar-education.workers.dev
+Current Version ID: b6136b8b-51ec-4c37-865c-74243fd1f8ce
+(node:39544) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)

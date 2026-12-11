@@ -97,8 +97,8 @@ export default function ExerciseDetailPage() {
   }, [exerciseId]);
 
   useEffect(() => {
-    load();
-  }, [exerciseId]);
+    void Promise.resolve().then(load);
+  }, [load]);
 
   const update = (key: string, value: string | number | boolean) =>
     setForm((current) => ({ ...current, [key]: value }));

@@ -1,0 +1,166 @@
+
+> code-yaar@0.1.1 cf:build
+> opennextjs-cloudflare build
+
+
+┌─────────────────────────────┐
+│ OpenNext — Cloudflare build │
+└─────────────────────────────┘
+
+WARN OpenNext is not fully compatible with Windows.
+WARN For optimal performance, it is recommended to use Windows Subsystem for Linux (WSL).
+WARN While OpenNext may function on Windows, it could encounter unpredictable failures during runtime.
+App directory: C:\Users\HP\Code-Yaar\frontend
+Next.js version : 16.4.6
+@opennextjs/cloudflare version: 1.20.19
+@opennextjs/aws version: 4.2.1
+workerd compatibility_date: 2026-11-27
+
+┌─────────────────────────────────┐
+│ OpenNext — Building Next.js app │
+└─────────────────────────────────┘
+
+
+> code-yaar@0.1.1 build
+> next build
+
+▲ Next.js 16.4.6 (Turbopack)
+- Environments: .env.local
+✓ Running next.config.ts took 58ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 2.8s
+  Running TypeScript ...
+  Finished TypeScript in 5.1s ...
+  Collecting page data using 11 workers ...
+  Generating static pages using 11 workers (0/68) ...
+  Generating static pages using 11 workers (17/68) 
+  Generating static pages using 11 workers (34/68) 
+  Generating static pages using 11 workers (51/68) 
+✓ Generating static pages using 11 workers (68/68) in 3.8s
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /about
+├ ○ /achievements
+├ ○ /admin
+├ ○ /admin/achievements
+├ ○ /admin/analytics
+├ ○ /admin/announcements
+├ ƒ /admin/announcements/[id]
+├ ○ /admin/announcements/create
+├ ○ /admin/applications
+├ ○ /admin/audit-logs
+├ ○ /admin/certificates
+├ ○ /admin/chapters
+├ ƒ /admin/chapters/[id]
+├ ○ /admin/chapters/create
+├ ○ /admin/competitions
+├ ƒ /admin/competitions/[id]
+├ ƒ /admin/competitions/[id]/form-builder
+├ ○ /admin/competitions/create
+├ ○ /admin/courses
+├ ƒ /admin/courses/[id]
+├ ○ /admin/courses/create
+├ ○ /admin/dashboard
+├ ○ /admin/email-automations
+├ ○ /admin/email-campaigns
+├ ƒ /admin/email-campaigns/[id]
+├ ○ /admin/email-campaigns/new
+├ ○ /admin/email-logs
+├ ○ /admin/email-settings
+├ ○ /admin/email-studio
+├ ○ /admin/email-templates
+├ ○ /admin/email-themes
+├ ○ /admin/enrollments
+├ ○ /admin/exercises
+├ ƒ /admin/exercises/[id]
+├ ○ /admin/exercises/create
+├ ○ /admin/instructors
+├ ○ /admin/lessons
+├ ƒ /admin/lessons/[id]
+├ ○ /admin/notifications
+├ ○ /admin/platform-updates
+├ ƒ /admin/platform-updates/[id]
+├ ○ /admin/platform-updates/create
+├ ○ /admin/practicals
+├ ○ /admin/roles
+├ ○ /admin/send-email
+├ ○ /admin/settings
+├ ○ /admin/students
+├ ○ /admin/tracks
+├ ○ /admin/tracks/create
+├ ○ /announcements
+├ ƒ /announcements/[slug]
+├ ○ /certificates
+├ ƒ /certificates/[id]
+├ ○ /challenges
+├ ƒ /challenges/[slug]
+├ ○ /competitions
+├ ƒ /competitions/[slug]
+├ ○ /courses
+├ ƒ /courses/[slug]
+├ ƒ /courses/[slug]/lesson/[lessonSlug]
+├ ○ /dashboard
+├ ○ /forgot-password
+├ ƒ /hackathons/[slug]/register
+├ ○ /leaderboard
+├ ○ /learn
+├ ƒ /learn/[slug]
+├ ƒ /learn/[slug]/dashboard
+├ ○ /learn/practicals
+├ ƒ /learn/practicals/[classSlug]
+├ ƒ /learn/practicals/[classSlug]/[subjectSlug]
+├ ƒ /learn/practicals/[classSlug]/[subjectSlug]/[slug]
+├ ○ /learn/practicals/manage
+├ ○ /profile
+├ ƒ /profile/[username]
+├ ƒ /profile/[username]/portfolio
+├ ƒ /profile/[username]/projects/[slug]
+├ ○ /profile/portfolio
+├ ƒ /profile/portfolio/projects/[id]/edit
+├ ○ /profile/portfolio/projects/new
+├ ○ /progress
+├ ○ /projects
+├ ƒ /projects/[slug]
+├ ○ /reset-password
+├ ○ /settings
+├ ○ /sign-in
+├ ○ /sign-up
+├ ○ /tracks
+├ ƒ /tracks/[slug]
+├ ƒ /tracks/[slug]/[classSlug]
+├ ○ /updates
+├ ƒ /updates/[slug]
+├ ○ /verify
+├ ○ /verify-email
+├ ƒ /verify/[publicId]
+├ ƒ /verify/badge/[id]
+└ ƒ /verify/certificate/[id]
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+WARN Node.js middleware support is experimental in cloudflare, and not officially maintained by OpenNext maintainers. Use at your own risk.
+
+┌──────────────────────────────┐
+│ OpenNext — Generating bundle │
+└──────────────────────────────┘
+
+Bundling middleware function...
+Bundling Node.js middleware...
+Bundling static assets...
+Bundling cache assets...
+Building server function: default...
+Applying code patches: 7.278s
+# copyPackageTemplateFiles
+[35m⚙️ Bundling the OpenNext server...
+[0m
+[35mWorker saved in `.open-next\worker.js` 🚀
+[0m
+OpenNext build complete.

@@ -21,7 +21,8 @@
   "vars": {
     "DIRECT_DB": "false",
     "ENVIRONMENT": "production",
-    "FRONTEND_URL": "http://localhost:3000",
+    "FRONTEND_URL": "https://codeyaar.tech",
+    "ALLOWED_ORIGINS": "https://codeyaar.tech,https://www.codeyaar.tech,https://code-yaar.codeyaar-education.workers.dev",
     "RESEND_FROM_EMAIL": "noreply@codeyaar.tech",
     "RESEND_FROM_NAME": "Code Yaar"
   },
@@ -29,13 +30,15 @@
     "staging": {
       "vars": {
         "ENVIRONMENT": "staging",
-        "FRONTEND_URL": "https://staging.codeyaar.tech"
+        "FRONTEND_URL": "https://staging.codeyaar.tech",
+        "ALLOWED_ORIGINS": "https://staging.codeyaar.tech"
       }
     },
     "production": {
       "vars": {
         "ENVIRONMENT": "production",
-        "FRONTEND_URL": "https://codeyaar.tech"
+        "FRONTEND_URL": "https://codeyaar.tech",
+        "ALLOWED_ORIGINS": "https://codeyaar.tech,https://www.codeyaar.tech,https://code-yaar.codeyaar-education.workers.dev"
       }
     }
   }

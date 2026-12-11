@@ -9,8 +9,8 @@
 ## Stages
 1. **Phase 1 (done)** — reverse engineering: feature inventory, DB schema reference, API compatibility reference.
 2. **Phase 2 (done)** — architecture + Worker scaffold (`api-worker/`), Hyperdrive wiring, DRF-compatible pagination, CORS.
-3. **Phase 3 (in progress)** — auth: Django PBKDF2 verification, JWT access tokens, refresh cookie, email verification, password reset.
-4. **Phase 4** — modules in dependency order:
+3. **Phase 3 (implemented; staging verification pending)** — auth: Django PBKDF2 verification, JWT access tokens, refresh cookie, email verification, password reset.
+4. **Phase 4 (implemented in the Worker; parity verification pending)** — modules in dependency order:
    1. users/profiles
    2. courses/tracks/chapters/lessons
    3. exercises/hints/resources
@@ -36,9 +36,11 @@
 12. **Phase 12** — definition-of-done checklist.
 
 ## Current progress
-- Worker builds and typechecks.
-- Auth login/me/health implemented against the real `auth_user` + `learning_userprofile` tables.
-- Remaining modules not yet implemented.
+- The Hono Worker now mounts auth, users, courses, progress, gamification, sandbox orchestration, practicals, projects, notifications, portfolio, community, certificates, and admin routes.
+- It retains PostgreSQL and the public `/api` contract so the Next.js UI can move without a UI rewrite.
+- The Worker unit suite and TypeScript check pass locally. The Next.js production build also passes.
+- Feature parity is **not yet certified**: the Django route inventory contains 432 routes, and every high-risk authenticated/admin flow still needs a staging comparison against Django before cutover.
+- The frontend lint command currently has unrelated existing failures; see `backend-release-readiness.md` for the release gate.
 
 ## Blockers
 - Hyperdrive id must be created in the Cloudflare account (`wrangler hyperdrive create`).

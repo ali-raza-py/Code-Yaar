@@ -1,11 +1,13 @@
 # Backend Migration Test Results
 
-## Current
+## Current local verification
 | Check | Result |
 |---|---|
 | `npm run typecheck` (api-worker) | pass |
-| Wrangler build | pass |
-| Unit/integration tests | not yet written |
+| `npm test` (api-worker) | pass — 11 tests |
+| `npm run build` (frontend) | pass — 68 routes |
+| `npm run lint` (frontend) | fail — 14 existing errors, 60 warnings |
+| Wrangler build/deploy against current Cloudflare account | not run in this workspace |
 | Differential tests vs Django | not yet run |
 
 ## Planned test coverage
@@ -17,4 +19,4 @@
 - Error paths and pagination.
 
 ## Honest note
-Feature parity has NOT been claimed. The Worker scaffold implements auth/health only; the remaining modules are pending.
+Feature parity has NOT been claimed. The Worker contains substantially more than auth/health, but local tests are route/auth/utility coverage only and do not prove live PostgreSQL, R2, Resend, sandbox, or Django-response parity.

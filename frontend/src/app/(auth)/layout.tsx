@@ -1,7 +1,24 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
+/**
+ * Layout for the compact authentication screens (password reset, verification).
+ *
+ * Sign-in and sign-up render their own full-bleed split experience, so they
+ * bypass this card entirely. Previously the sign-up page was nested inside the
+ * card, which crushed its two-column layout into a 384px column.
+ */
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const fullBleed = pathname === "/sign-in" || pathname === "/sign-up";
+
+  if (fullBleed) {
+    return <>{children}</>;
+  }
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-12">
       {/* Logo */}

@@ -15,6 +15,7 @@ export async function attachUser(c: Context<AppEnv>, next: Next) {
     if (claims) {
       c.set("userId", Number(claims.sub));
       c.set("role", claims.role);
+      c.set("isSuperuser", Boolean(claims.is_superuser));
     }
   }
   await next();

@@ -141,17 +141,18 @@ export default function CourseStudioPage() {
   }, [courseId]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (bundle) {
-      loadChecklist();
+      void Promise.resolve().then(loadChecklist);
       const c = bundle.course;
-      setSettingsDraft({
-        title: c.title,
-        subtitle: c.subtitle ?? "",
-        description: c.description ?? "",
-        difficulty: c.difficulty,
-        track: c.track ?? "",
-        category: c.category ?? "",
+      queueMicrotask(() => {
+        setSettingsDraft({
+          title: c.title,
+          subtitle: c.subtitle ?? "",
+          description: c.description ?? "",
+          difficulty: c.difficulty,
+          track: c.track ?? "",
+          category: c.category ?? "",
+        });
       });
     }
   }, [bundle, loadChecklist]);
@@ -291,7 +292,7 @@ export default function CourseStudioPage() {
   }, [auditPage, auditSearch]);
 
   useEffect(() => {
-    loadAuditLogs();
+    void Promise.resolve().then(loadAuditLogs);
   }, [auditPage, auditSearch, loadAuditLogs]);
 
   const handleSaveSettings = useCallback(async () => {

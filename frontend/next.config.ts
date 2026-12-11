@@ -26,6 +26,11 @@ export default function nextConfig(phase: string): NextConfig {
   }
 
   return {
+    // Keep Turbopack scoped to this app. Without an explicit root it can select
+    // a lockfile above the repository and watch more files than necessary.
+    turbopack: {
+      root: __dirname,
+    },
     async redirects() {
       return [
         { source: '/learn/tracks', destination: '/tracks', permanent: false },

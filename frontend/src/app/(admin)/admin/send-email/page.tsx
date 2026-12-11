@@ -136,13 +136,13 @@ function ComposerPageInner() {
     const draftParam = searchParams.get("draft");
     // Fresh composer: nothing to load, so the page renders immediately.
     if (!draftParam) {
-      setDraftLoaded(true);
+      queueMicrotask(() => setDraftLoaded(true));
       return;
     }
     if (!user) return;
     const id = Number(draftParam);
     if (!Number.isInteger(id)) {
-      setDraftLoaded(true);
+      queueMicrotask(() => setDraftLoaded(true));
       return;
     }
     let cancelled = false;
