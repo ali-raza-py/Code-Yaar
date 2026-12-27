@@ -35,7 +35,7 @@ import { cn } from "@/lib/utils";
 const statCards = [
   { key: "totalStudents", label: "Total Students", icon: Users },
   { key: "activeStudents", label: "Active Students", icon: TrendingUp },
-  { key: "totalCourses", label: "Published Courses", icon: BookOpen },
+  { key: "totalCourses", label: "Total Courses", icon: BookOpen },
   { key: "totalTracks", label: "Learning Tracks", icon: GraduationCap },
   { key: "totalEnrollments", label: "Total Enrollments", icon: Target },
   { key: "completedCourses", label: "Completed Courses", icon: Award },

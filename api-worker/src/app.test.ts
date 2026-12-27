@@ -10,6 +10,13 @@ import {
 import { buildMediaUrl } from "./storage/r2";
 import { qrSvgDataUrl, renderCertificatePdf } from "./modules/certificates/pdf";
 import { normalizeRole } from "./modules/users/shared";
+import {
+  serializeAdminCourse,
+  serializeAdminEnrollment,
+  serializeAdminLesson,
+  serializeAdminStudent,
+  serializeAdminTrack,
+} from "./modules/admin/routes";
 
 const TEST_ENV: Env = {
   AUTH_SECRET: "test-secret-key-at-least-32-characters-long",
@@ -209,5 +216,89 @@ describe("api-worker Phase 0 & 1", () => {
   it("mounts the admin API and protects it before any database work", async () => {
     const res = await app.request("/api/admin/dashboard/stats/", {}, TEST_ENV);
     expect(res.status).toBe(401);
+  });
+
+  it("denies admin APIs to an authenticated student before any database work", async () => {
+    const token = await signAccessToken(TEST_ENV, {
+      sub: "99",
+      role: "student",
+      is_superuser: false,
+    });
+    const res = await app.request(
+      "/api/admin/dashboard/stats/",
+      { headers: { Authorization: `Bearer ${token}` } },
+      TEST_ENV,
+    );
+    expect(res.status).toBe(403);
+  });
+});
+
+describe("admin list serializers match the frontend admin contract", () => {
+  it("exposes learner identity and counts for students", () => {
+    const row = serializeAdminStudent({
+      id: "38", user_id: "51", username: "sara", email: "sara@example.com",
+      first_name: "Sara", last_name: "Khan", enrollment_count: 3,
+      completed_courses: 1, completed_lessons: "12", role: "student",
+    });
+    expect(row.id).toBe(38);
+    expect(row.user_id).toBe(51);
+    expect(row.full_name).toBe("Sara Khan");
+    expect(row.enrollment_count).toBe(3);
+    expect(row.completed_courses).toBe(1);
+    expect(row.completed_lessons).toBe(12);
+  });
+
+  it("falls back to the username when a student has no name", () => {
+    expect(serializeAdminStudent({ first_name: "", last_name: "", username: "learner" }).full_name)
+      .toBe("learner");
+  });
+
+  it("exposes learner, course and track names plus progress for enrollments", () => {
+    const row = serializeAdminEnrollment({
+      id: "30", user_id: "2", first_name: "Ali", last_name: "Raza", email: "ali@example.com",
+      course_id: "4", course_title: "Python Foundations", course_slug: "python-foundations",
+      track_title: null, status: "active", total_lessons: 14, completed_lessons: 7,
+    });
+    expect(row.id).toBe(30);
+    expect(row.user).toBe(2);
+    expect(row.student_name).toBe("Ali Raza");
+    expect(row.student_email).toBe("ali@example.com");
+    expect(row.course).toBe(4);
+    expect(row.course_title).toBe("Python Foundations");
+    expect(row.track_title).toBe("");
+    expect(row.progress_percentage).toBe(50);
+  });
+
+  it("reports 100% for a completed enrollment with no lessons", () => {
+    expect(serializeAdminEnrollment({ status: "completed", total_lessons: 0, completed_lessons: 0 })
+      .progress_percentage).toBe(100);
+  });
+
+  it("exposes course and track counts used by the admin tables", () => {
+    const track = serializeAdminTrack({ id: "7", courses_count: "3", published_courses_count: "2" });
+    expect(track.id).toBe(7);
+    expect(track.courses_count).toBe(3);
+    expect(track.published_courses_count).toBe(2);
+
+    const course = serializeAdminCourse({
+      id: "76", track_id: "17", chapter_count: "4", lesson_count: "18",
+      exercise_count: "9", enrollment_count: "5", completed_enrollments: "1",
+    });
+    expect(course.track).toBe(17);
+    expect(course.chapter_count).toBe(4);
+    expect(course.enrollment_count).toBe(5);
+    expect(course.completion_rate).toBe(20);
+  });
+
+  it("aliases lesson chapter and exercise count fields", () => {
+    const lesson = serializeAdminLesson({
+      id: "1", chapter_id: "3", chapter_title: "Basics",
+      course_title: "Python Foundations", exercise_count: "2",
+    });
+    expect(lesson.id).toBe(1);
+    expect(lesson.chapter).toBe(3);
+    expect(lesson.chapter_title).toBe("Basics");
+    expect(lesson.course_title).toBe("Python Foundations");
+    expect(lesson.exercise_count).toBe(2);
   });
 });

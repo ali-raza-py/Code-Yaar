@@ -684,79 +684,27 @@ export interface PublishChecklist {
 }
 
 export interface AnalyticsSeriesPoint {
-  period: string;
-  value: number;
+  date: string;
+  count: number;
 }
 
+export interface AnalyticsSummary {
+  total_users: number;
+  total_enrollments: number;
+  total_completions: number;
+  total_attempts: number;
+  total_certificates: number;
+}
+
+/** Matches GET /api/admin/analytics/overview/ in the Hono Worker. */
 export interface AnalyticsOverview {
-  range: { from: string; to: string; bucket: string };
-  students: {
-    registrations: AnalyticsSeriesPoint[];
-    active: AnalyticsSeriesPoint[];
-    total_students: number;
-    engagement_rate: number;
-  };
-  education: {
+  range_days: number;
+  summary: AnalyticsSummary;
+  series: {
+    signups: AnalyticsSeriesPoint[];
     enrollments: AnalyticsSeriesPoint[];
     completions: AnalyticsSeriesPoint[];
-    lesson_completions: AnalyticsSeriesPoint[];
-    exercise_submissions: AnalyticsSeriesPoint[];
-    activity: AnalyticsSeriesPoint[];
-    enrollment_completion_rate: number;
-    exercise_pass_rate: number;
-    exercise_attempts: { total: number; correct: number };
-    top_courses: Array<{
-      id: number;
-      title: string;
-      slug: string;
-      learners: number;
-      finishers: number;
-      lesson_count: number;
-      completion_rate: number;
-    }>;
-    top_tracks: Array<{
-      id: number;
-      title: string;
-      slug: string;
-      course_count: number;
-      learners: number;
-    }>;
-    dropoff: {
-      lessons: Array<{
-        lesson_id: number;
-        lesson: string;
-        course: string;
-        chapter: string;
-        enrolled: number;
-        completions: number;
-        completion_rate: number;
-      }>;
-      worst: Array<{
-        lesson_id: number;
-        lesson: string;
-        course: string;
-        chapter: string;
-        enrolled: number;
-        completions: number;
-        completion_rate: number;
-      }>;
-    };
-    retention: Array<{ cohort: string; cohort_size: number; months: Record<string, number> }>;
   };
-  competitions: {
-    registrations: AnalyticsSeriesPoint[];
-    total_registrations: number;
-    pending_approval: number;
-    by_status: Array<{ registration_status: string; count: number }>;
-    top_competitions: Array<{
-      id: number;
-      title: string;
-      slug: string;
-      total: number;
-      waiting: number;
-    }>;
-  };
-  unavailable: Array<{ id: string; label: string; reason: string; phase: string }>;
 }
 
 async function adminRequest<T>(
@@ -767,7 +715,7 @@ async function adminRequest<T>(
 }
 
 export const adminApi = {
-  // Dashboard — cached on the frontend to avoid redundant backend hits when the
+  // Dashboard â€” cached on the frontend to avoid redundant backend hits when the
   // admin dashboard is refreshed or revisited within the TTL window.
   getDashboardStats: () =>
     adminRequest<AdminDashboardStats>("/dashboard/stats/", { cachePolicy: 'dashboard' }),
@@ -1311,7 +1259,7 @@ export const adminApi = {
   campaignDuplicate: (id: number) =>
     adminRequest<EmailCampaignAdmin>(`/email-campaigns/${id}/duplicate/`, { method: "POST" }),
 
-  // Email Templates library (Super Admin). Content only — using a template
+  // Email Templates library (Super Admin). Content only â€” using a template
   // never sends anything; it just seeds the composer with saved copy.
   listTemplates: (params?: AdminListParams & { category?: string }) => {
     const query = new URLSearchParams();
@@ -1409,7 +1357,16 @@ export const adminApi = {
 
   // Roles & Permissions
   listRoles: () =>
-    adminRequest<Array<{ id: number; name: string; permissions: string[] }>>("/roles/"),
+    adminRequest<Array<{
+      id: number;
+      name: string;
+      group?: string | null;
+      description?: string;
+      capabilities?: string[];
+      member_count?: number;
+      label?: string;
+      permissions?: string[];
+    }>>("/roles/"),
 
   createRole: (data: { name: string; permissions: string[] }) =>
     adminRequest("/roles/", {
@@ -1435,7 +1392,7 @@ export const adminApi = {
   removeRole: (userId: number, roleId: number) =>
     adminRequest(`/users/${userId}/roles/${roleId}/`, { method: "DELETE" }),
 
-  // ── Course Creation Studio ──────────────────────────────────────────────────
+  // â”€â”€ Course Creation Studio â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   listStudioCourses: (params?: AdminListParams) => {
     const query = new URLSearchParams();
     Object.entries(params || {}).forEach(([key, value]) => {
@@ -1590,7 +1547,7 @@ export const adminApi = {
   unarchiveStudioCourse: (courseId: number) =>
     adminRequest<StudioBundle>(`/course-studio/${courseId}/unarchive/`, { method: "POST" }),
 
-  // ── Course categories ───────────────────────────────────────────────────────
+  // â”€â”€ Course categories â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   listCategories: () =>
     adminRequest<AdminPaginatedResponse<CourseCategoryAdmin>>("/course-categories/"),
 
@@ -1606,12 +1563,10 @@ export const adminApi = {
       body: JSON.stringify(data),
     }),
 
-  // ── Analytics ───────────────────────────────────────────────────────────────
-  getAnalyticsOverview: (params?: { from?: string; to?: string; bucket?: string }) => {
+  // â”€â”€ Analytics â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  getAnalyticsOverview: (params?: { days?: number }) => {
     const query = new URLSearchParams();
-    Object.entries(params || {}).forEach(([key, value]) => {
-      if (value) query.set(key, String(value));
-    });
+    if (params?.days) query.set("days", String(params.days));
     const qs = query.toString();
     return adminRequest<AnalyticsOverview>(`/analytics/overview/${qs ? `?${qs}` : ""}`);
   },
@@ -1661,7 +1616,7 @@ export async function downloadAnalyticsCsv(
 }
 
 /**
- * Community API (Cloudflare Worker) — Resend-based email sending.
+ * Community API (Cloudflare Worker) â€” Resend-based email sending.
  * Used by the "Send Official Email" Mail Center instead of Django SMTP.
  * The Worker is at https://api.community.codeyaar.tech and accepts a
  * Supabase bearer token for authentication (same session as the Django API).

@@ -9,7 +9,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function AdminRolesPage() {
   const { user, loading: authLoading } = useAuth();
-  const [roles, setRoles] = useState<Array<{ id: number; name: string; permissions: string[] }>>([]);
+  const [roles, setRoles] = useState<Array<{
+    id: number;
+    name: string;
+    description?: string;
+    capabilities?: string[];
+    member_count?: number;
+    permissions?: string[];
+  }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -54,9 +61,19 @@ export default function AdminRolesPage() {
         {roles.map((role) => (
           <Card key={role.id}>
             <CardContent className="p-6">
-              <h3 className="font-semibold text-foreground">{role.name}</h3>
+              <div className="flex items-baseline justify-between gap-2">
+                <h3 className="font-semibold text-foreground">{role.name}</h3>
+                {typeof role.member_count === "number" && (
+                  <span className="text-xs text-muted-foreground">
+                    {role.member_count} {role.member_count === 1 ? "member" : "members"}
+                  </span>
+                )}
+              </div>
+              {role.description && (
+                <p className="mt-1 text-sm text-muted-foreground">{role.description}</p>
+              )}
               <div className="mt-3 flex flex-wrap gap-1">
-                {role.permissions.map((perm) => (
+                {(role.capabilities ?? role.permissions ?? []).map((perm) => (
                   <span
                     key={perm}
                     className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary"

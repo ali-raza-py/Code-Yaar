@@ -4,6 +4,7 @@ import { getSql } from "../../database/client";
 import { requireAdmin } from "../../middleware/auth";
 import { sendEmail } from "../auth/email";
 import { registerCrudRoutes } from "./crud";
+import { parsePage, paginate } from "../../utils/pagination";
 
 type Row = Record<string, any>;
 
@@ -645,14 +646,229 @@ admin.post("/email-campaigns/:id/send/", async (c) => {
 
 // ─── Admin CRUD & Read-Only Viewsets ────────────────────────────────────────
 
+// ---------------------------------------------------------------------------
+// Enriched admin list/detail endpoints.
+// The Django admin serializers returned joined display fields (track titles,
+// learner names, counts, progress). The generic CRUD layer only returns raw
+// table rows, which left the admin tables blank and broke detail screens.
+// These handlers return the raw columns PLUS the fields the admin UI reads.
+// They are registered before the generic CRUD routes so they win on GET;
+// writes keep using the validated generic handlers below.
+// ---------------------------------------------------------------------------
+
+function fullName(row: Row): string {
+  const joined = `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim();
+  return joined || String(row.username ?? "");
+}
+
+export function serializeAdminTrack(row: Row): Row {
+  return {
+    ...row,
+    id: num(row.id),
+    order: num(row.order),
+    estimated_hours: num(row.estimated_hours),
+    courses_count: num(row.courses_count),
+    published_courses_count: num(row.published_courses_count),
+  };
+}
+
+export function serializeAdminCourse(row: Row): Row {
+  const enrollmentCount = num(row.enrollment_count);
+  const completed = num(row.completed_enrollments);
+  return {
+    ...row,
+    id: num(row.id),
+    track_id: row.track_id == null ? null : num(row.track_id),
+    track: row.track_id == null ? null : num(row.track_id),
+    order: num(row.order),
+    chapter_count: num(row.chapter_count),
+    lesson_count: num(row.lesson_count),
+    exercise_count: num(row.exercise_count),
+    enrollment_count: enrollmentCount,
+    completion_rate: enrollmentCount > 0 ? Math.round((completed / enrollmentCount) * 100) : 0,
+  };
+}
+
+export function serializeAdminStudent(row: Row): Row {
+  return {
+    ...row,
+    id: num(row.id),
+    user_id: num(row.user_id),
+    username: String(row.username ?? ""),
+    email: String(row.email ?? ""),
+    first_name: String(row.first_name ?? ""),
+    last_name: String(row.last_name ?? ""),
+    full_name: fullName(row),
+    enrollment_count: num(row.enrollment_count),
+    completed_courses: num(row.completed_courses),
+    completed_lessons: num(row.completed_lessons),
+  };
+}
+
+export function serializeAdminEnrollment(row: Row): Row {
+  const total = num(row.total_lessons);
+  const completed = num(row.completed_lessons);
+  const isCompleted = String(row.status ?? "") === "completed";
+  const progress = total > 0 ? Math.round((completed / total) * 100) : isCompleted ? 100 : 0;
+  return {
+    ...row,
+    id: num(row.id),
+    user: num(row.user_id),
+    user_id: num(row.user_id),
+    student_name: fullName(row),
+    student_email: String(row.email ?? ""),
+    course: num(row.course_id),
+    course_id: num(row.course_id),
+    course_title: String(row.course_title ?? ""),
+    course_slug: String(row.course_slug ?? ""),
+    track_title: row.track_title == null ? "" : String(row.track_title),
+    completed_lessons: completed,
+    total_lessons: total,
+    progress_percentage: Math.min(100, Math.max(0, progress)),
+  };
+}
+
+export function serializeAdminLesson(row: Row): Row {
+  const chapterId = row.chapter_id == null ? null : num(row.chapter_id);
+  return {
+    ...row,
+    id: num(row.id),
+    chapter: chapterId,
+    chapter_id: chapterId,
+    chapter_title: String(row.chapter_title ?? ""),
+    course_title: String(row.course_title ?? ""),
+    exercise_count: num(row.exercise_count),
+  };
+}
+
+interface EnrichedListConfig {
+  path: string;
+  /** Comma-separated select list (without the SELECT keyword). */
+  columns: string;
+  /** FROM ... JOIN ... clause including table aliases. */
+  from: string;
+  idExpr: string;
+  orderBy: string;
+  searchColumns: string[];
+  serialize: (row: Row) => Row;
+}
+
+function registerEnrichedListRoutes(router: Hono<AppEnv>, cfg: EnrichedListConfig): void {
+  router.get(`/${cfg.path}/`, async (c) => {
+    const sql = getSql(c.env);
+    const pageQuery = parsePage(c);
+    const search = c.req.query("search")?.trim() ?? "";
+
+    const params: unknown[] = [];
+    let whereClause = "";
+    if (search && cfg.searchColumns.length > 0) {
+      params.push(`%${search}%`);
+      whereClause = `WHERE (${cfg.searchColumns.map((col) => `${col}::text ILIKE $1`).join(" OR ")})`;
+    }
+
+    const countRows = await (sql.unsafe as any)(
+      `SELECT count(*)::int AS total ${cfg.from} ${whereClause}`,
+      params,
+    );
+    const total = num(countRows[0]?.total);
+
+    const limitIdx = params.length + 1;
+    const offsetIdx = params.length + 2;
+    const rows = await (sql.unsafe as any)(
+      `SELECT ${cfg.columns} ${cfg.from} ${whereClause} ORDER BY ${cfg.orderBy} LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      [...params, pageQuery.pageSize, pageQuery.offset],
+    );
+
+    return c.json(paginate(c, total, (rows as Row[]).map(cfg.serialize), pageQuery));
+  });
+
+  router.get(`/${cfg.path}/:id/`, async (c) => {
+    const sql = getSql(c.env);
+    const id = c.req.param("id") ?? "";
+    const rows = await (sql.unsafe as any)(
+      `SELECT ${cfg.columns} ${cfg.from} WHERE ${cfg.idExpr}::text = $1 LIMIT 1`,
+      [id],
+    );
+    const row = (rows as Row[])[0];
+    if (!row) return c.json({ detail: "Not found." }, 404);
+    return c.json(cfg.serialize(row));
+  });
+}
+
+registerEnrichedListRoutes(admin, {
+  path: "tracks",
+  columns: `t.*,
+    (SELECT count(*)::int FROM learning_course c WHERE c.track_id = t.id AND c.is_active = true) AS courses_count,
+    (SELECT count(*)::int FROM learning_course c WHERE c.track_id = t.id AND c.is_active = true AND c.is_published = true) AS published_courses_count`,
+  from: "FROM learning_careertrack t",
+  idExpr: "t.id",
+  orderBy: 't."order" ASC, t.title ASC',
+  searchColumns: ["t.title", "t.slug", "t.description"],
+  serialize: serializeAdminTrack,
+});
+
+registerEnrichedListRoutes(admin, {
+  path: "courses",
+  columns: `c.*, t.title AS track_title,
+    (SELECT count(*)::int FROM learning_chapter ch WHERE ch.course_id = c.id AND ch.is_active = true) AS chapter_count,
+    (SELECT count(*)::int FROM learning_lesson l JOIN learning_chapter ch ON ch.id = l.chapter_id WHERE ch.course_id = c.id AND ch.is_active = true AND l.is_active = true) AS lesson_count,
+    (SELECT count(*)::int FROM learning_exercise e JOIN learning_lesson l ON l.id = e.lesson_id JOIN learning_chapter ch ON ch.id = l.chapter_id WHERE ch.course_id = c.id AND ch.is_active = true AND l.is_active = true AND e.is_active = true) AS exercise_count,
+    (SELECT count(*)::int FROM learning_enrollment e WHERE e.course_id = c.id) AS enrollment_count,
+    (SELECT count(*)::int FROM learning_enrollment e WHERE e.course_id = c.id AND e.status = 'completed') AS completed_enrollments`,
+  from: "FROM learning_course c LEFT JOIN learning_careertrack t ON t.id = c.track_id",
+  idExpr: "c.id",
+  orderBy: 'c."order" ASC, c.id DESC',
+  searchColumns: ["c.title", "c.slug", "c.description"],
+  serialize: serializeAdminCourse,
+});
+
+registerEnrichedListRoutes(admin, {
+  path: "lessons",
+  columns: `l.*, ch.title AS chapter_title, c.title AS course_title,
+    (SELECT count(*)::int FROM learning_exercise e WHERE e.lesson_id = l.id AND e.is_active = true) AS exercise_count`,
+  from: "FROM learning_lesson l JOIN learning_chapter ch ON ch.id = l.chapter_id JOIN learning_course c ON c.id = ch.course_id",
+  idExpr: "l.id",
+  orderBy: 'l.chapter_id ASC, l."order" ASC, l.id ASC',
+  searchColumns: ["l.title", "l.slug"],
+  serialize: serializeAdminLesson,
+});
+
+registerEnrichedListRoutes(admin, {
+  path: "students",
+  columns: `p.*, u.username, u.email, u.first_name, u.last_name, u.date_joined, u.is_active,
+    (SELECT count(*)::int FROM learning_enrollment e WHERE e.user_id = p.user_id) AS enrollment_count,
+    (SELECT count(*)::int FROM learning_enrollment e WHERE e.user_id = p.user_id AND e.status = 'completed') AS completed_courses,
+    (SELECT count(*)::int FROM learning_lessonprogress lp WHERE lp.user_id = p.user_id AND lp.status = 'completed') AS completed_lessons`,
+  from: "FROM learning_userprofile p JOIN auth_user u ON u.id = p.user_id",
+  idExpr: "p.id",
+  orderBy: "p.created_at DESC",
+  searchColumns: ["u.username", "u.email", "u.first_name", "u.last_name", "p.institution"],
+  serialize: serializeAdminStudent,
+});
+
+registerEnrichedListRoutes(admin, {
+  path: "enrollments",
+  columns: `e.id, e.enrolled_at, e.completed_at, e.last_activity_at, e.status, e.course_id, e.user_id, e.last_lesson_id,
+    u.username, u.email, u.first_name, u.last_name,
+    c.title AS course_title, c.slug AS course_slug,
+    t.title AS track_title,
+    (SELECT count(*)::int FROM learning_lesson l JOIN learning_chapter ch ON ch.id = l.chapter_id WHERE ch.course_id = e.course_id AND ch.is_active = true AND l.is_active = true) AS total_lessons,
+    (SELECT count(*)::int FROM learning_lessonprogress lp JOIN learning_lesson l ON l.id = lp.lesson_id JOIN learning_chapter ch ON ch.id = l.chapter_id WHERE lp.user_id = e.user_id AND ch.course_id = e.course_id AND lp.status = 'completed') AS completed_lessons`,
+  from: "FROM learning_enrollment e JOIN auth_user u ON u.id = e.user_id JOIN learning_course c ON c.id = e.course_id LEFT JOIN learning_careertrack t ON t.id = c.track_id",
+  idExpr: "e.id",
+  orderBy: "e.enrolled_at DESC",
+  searchColumns: ["e.status", "u.username", "u.email", "c.title"],
+  serialize: serializeAdminEnrollment,
+});
+
 registerCrudRoutes(admin, {
   path: "tracks",
   table: "learning_careertrack",
   orderBy: '"order" ASC, title ASC',
   searchColumns: ["title", "slug", "description"],
   writableColumns: [
-    "title", "slug", "description", "category", "estimated_hours",
-    "order", "is_active", "is_published", "icon",
+    "title", "slug", "description", "category", "difficulty", "estimated_hours",
+    "order", "is_active", "is_published", "icon", "cover_image", "learning_objectives",
   ],
 });
 
