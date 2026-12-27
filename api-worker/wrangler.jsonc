@@ -7,6 +7,20 @@
   "observability": {
     "enabled": true
   },
+  // Cloudflare Cron Triggers replacing Django management commands:
+  // - */15 * * * * : publish_scheduled_courses
+  // - 0 9 * * *    : daily digest + competition deadline reminders
+  // - 0 9 * * 1    : weekly digest
+  "triggers": {
+    "crons": ["*/15 * * * *", "0 9 * * *", "0 9 * * 1"]
+  },
+  // Enable R2 once the bucket is created (`wrangler r2 bucket create codeyaar-media`):
+  // "r2_buckets": [
+  //   {
+  //     "binding": "R2_BUCKET",
+  //     "bucket_name": "codeyaar-media"
+  //   }
+  // ],
   // Hyperdrive is the recommended way to reach the existing PostgreSQL
   // database from Workers. The id is created with:
   //   wrangler hyperdrive create codeyaar-db --connection-string="<DATABASE_URL>"
@@ -23,7 +37,7 @@
     "ENVIRONMENT": "production",
     "SITE_URL": "https://codeyaar.tech",
     "FRONTEND_URL": "https://codeyaar.tech",
-    "ALLOWED_ORIGINS": "https://codeyaar.tech,https://www.codeyaar.tech,https://code-yaar.codeyaar-education.workers.dev",
+    "ALLOWED_ORIGINS": "https://codeyaar.tech,https://www.codeyaar.tech,https://code-yaar.codeyaar-education.workers.dev,http://localhost:3000",
     "RESEND_FROM_EMAIL": "noreply@codeyaar.tech",
     "RESEND_FROM_NAME": "Code Yaar"
   },

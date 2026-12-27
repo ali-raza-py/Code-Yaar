@@ -1103,6 +1103,55 @@ courses.get("/lessons/:slug/", async (c) => {
   return c.json(lessonDetail(target, exerciseRows, status, prev, next));
 });
 
+/** GET /courses/:slug/lessons/:lessonSlug/ - a single lesson, scoped to its course.
+ *  Mirrors the global /lessons/:slug/ handler but additionally verifies the
+ *  lesson belongs to the requested course, so a lesson can't be reached under
+ *  the wrong course URL. */
+courses.get("/courses/:slug/lessons/:lessonSlug/", async (c) => {
+  const slug = slugSchema.safeParse(c.req.param("slug"));
+  const lessonSlug = slugSchema.safeParse(c.req.param("lessonSlug"));
+  if (!slug.success || !lessonSlug.success) {
+    return c.json({ detail: "Not found." }, 404);
+  }
+  const sql = getSql(c.env);
+  const uid = c.get("userId") ?? null;
+
+  const targetRows = await sql`
+    SELECT ${sql.unsafe(LESSON_COLUMNS)}
+    ${sql.unsafe(LESSON_FROM)}
+    WHERE l.slug = ${lessonSlug.data}
+      AND c.slug = ${slug.data}
+      AND l.is_active = true
+      AND c.is_active = true
+      AND c.is_published = true
+    LIMIT 1
+  `;
+  const target = targetRows[0];
+  if (!target) return c.json({ detail: "Not found." }, 404);
+  const courseId = num(target.course_id);
+
+  const progress = await loadProgressMap(sql, uid);
+  const siblings = await loadCourseLessons(sql, courseId);
+  const index = siblings.findIndex((lesson) => num(lesson.id) === num(target.id));
+  const prev = index > 0 ? siblings[index - 1] ?? null : null;
+  const next =
+    index >= 0 && index < siblings.length - 1 ? siblings[index + 1] ?? null : null;
+
+  const exerciseRows = await sql`
+    SELECT e.id, e.title, e.slug, e.exercise_type, e.difficulty, e.language,
+           e.xp_reward, e."order",
+           e.source_type, e.verification_status, e.textbook_board,
+           e.textbook_class, e.textbook_unit, e.textbook_topic, e.textbook_pages,
+           (SELECT count(*) FROM learning_hint h WHERE h.exercise_id = e.id)::int AS hint_count
+    FROM learning_exercise e
+    WHERE e.lesson_id = ${num(target.id)} AND e.is_active = true
+    ORDER BY e."order"
+  `;
+
+  const status = progress.get(num(target.id)) ?? "not_started";
+  return c.json(lessonDetail(target, exerciseRows, status, prev, next));
+});
+
 /** POST /courses/:slug/enroll/ - enrol the current user in a course (idempotent). */
 courses.post("/courses/:slug/enroll/", requireAuth, async (c) => {
   const slug = slugSchema.safeParse(c.req.param("slug"));
