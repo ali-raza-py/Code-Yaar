@@ -239,7 +239,14 @@ auth.post(
       );
     }
     const userId = Number(user.id);
-    const effectiveRole = user.role ?? (user.is_staff ? "admin" : "student");
+    const effectiveRole =
+      user.is_staff || user.is_superuser
+        ? "administrator"
+        : user.role === "admin"
+          ? "administrator"
+          : user.role === "mentor"
+            ? "instructor"
+            : (user.role ?? "student");
     await sql`UPDATE auth_user SET last_login = now() WHERE id = ${userId}`;
     if (!user.first_login_at) {
       await sql`      UPDATE learning_userprofile SET first_login_at = now()      WHERE user_id = ${userId} AND first_login_at IS NULL    `;
@@ -333,7 +340,14 @@ auth.post(
     setRefreshCookie(c, nextRefresh.token);
     const access = await signAccessToken(c.env, {
       sub: String(userId),
-      role: user.role ?? (user.is_staff ? "admin" : "student"),
+      role:
+        user.is_staff || user.is_superuser
+          ? "administrator"
+          : user.role === "admin"
+            ? "administrator"
+            : user.role === "mentor"
+              ? "instructor"
+              : (user.role ?? "student"),
       email_verified: Boolean(user.email_verified),
       is_superuser: Boolean(user.is_superuser),
     });
@@ -438,7 +452,7 @@ auth.post(
     await sql`    UPDATE learning_userprofile SET email_verified = true, email_verified_at = now() WHERE user_id = ${userId}  `; // `auth_user` is Django's managed table and has no email_verified column;
     // the profile table above is the source of truth for verification state.
     const meRows =
-      await sql`    SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.is_staff,           u.date_joined,           p.role, p.email_verified, p.xp_points, p.level,           p.email_verified_at, p.last_active_at, p.created_at,           p.avatar, p.bio, p.institution, p.education_level,           p.github_url, p.linkedin_url,           p.notification_preferences, p.location, p.website_url,           p.is_profile_public, p.show_badges, p.show_activity, p.show_courses,           p.longest_streak    FROM auth_user u    LEFT JOIN learning_userprofile p ON p.user_id = u.id    WHERE u.id = ${userId}    LIMIT 1  `;
+      await sql`    SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.is_staff, u.is_superuser,           u.date_joined,           p.role, p.email_verified, p.xp_points, p.level,           p.email_verified_at, p.last_active_at, p.created_at,           p.avatar, p.bio, p.institution, p.education_level,           p.github_url, p.linkedin_url,           p.notification_preferences, p.location, p.website_url,           p.is_profile_public, p.show_badges, p.show_activity, p.show_courses,           p.longest_streak    FROM auth_user u    LEFT JOIN learning_userprofile p ON p.user_id = u.id    WHERE u.id = ${userId}    LIMIT 1  `;
     const userRow = meRows[0];
     if (!userRow) return c.json({ detail: "Not found." }, 404);
     return c.json({
@@ -521,7 +535,7 @@ auth.get(
     const sql = getSql(c.env);
     const userId = Number(c.get("userId"));
     const rows =
-      await sql`    SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.is_staff,           u.date_joined,           p.role, p.email_verified, p.xp_points, p.level,           p.email_verified_at, p.last_active_at, p.created_at,           p.avatar, p.bio, p.institution, p.education_level,           p.github_url, p.linkedin_url,           p.notification_preferences, p.location, p.website_url,           p.is_profile_public, p.show_badges, p.show_activity, p.show_courses,           p.longest_streak    FROM auth_user u    LEFT JOIN learning_userprofile p ON p.user_id = u.id    WHERE u.id = ${userId}    LIMIT 1  `;
+      await sql`    SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.is_staff, u.is_superuser,           u.date_joined,           p.role, p.email_verified, p.xp_points, p.level,           p.email_verified_at, p.last_active_at, p.created_at,           p.avatar, p.bio, p.institution, p.education_level,           p.github_url, p.linkedin_url,           p.notification_preferences, p.location, p.website_url,           p.is_profile_public, p.show_badges, p.show_activity, p.show_courses,           p.longest_streak    FROM auth_user u    LEFT JOIN learning_userprofile p ON p.user_id = u.id    WHERE u.id = ${userId}    LIMIT 1  `;
     const userRow = rows[0];
     if (!userRow) return c.json({ detail: "Not found." }, 404);
     return c.json(mePayload(userRow as UserRow, userRow as UserRow));
@@ -581,7 +595,7 @@ auth.patch(
       }
     }
     const rows =
-      await sql`    SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.is_staff,           u.date_joined,           p.role, p.email_verified, p.xp_points, p.level,           p.email_verified_at, p.last_active_at, p.created_at,           p.avatar, p.bio, p.institution, p.education_level,           p.github_url, p.linkedin_url,           p.notification_preferences, p.location, p.website_url,           p.is_profile_public, p.show_badges, p.show_activity, p.show_courses,           p.longest_streak    FROM auth_user u    LEFT JOIN learning_userprofile p ON p.user_id = u.id    WHERE u.id = ${userId}    LIMIT 1  `;
+      await sql`    SELECT u.id, u.username, u.email, u.first_name, u.last_name, u.is_staff, u.is_superuser,           u.date_joined,           p.role, p.email_verified, p.xp_points, p.level,           p.email_verified_at, p.last_active_at, p.created_at,           p.avatar, p.bio, p.institution, p.education_level,           p.github_url, p.linkedin_url,           p.notification_preferences, p.location, p.website_url,           p.is_profile_public, p.show_badges, p.show_activity, p.show_courses,           p.longest_streak    FROM auth_user u    LEFT JOIN learning_userprofile p ON p.user_id = u.id    WHERE u.id = ${userId}    LIMIT 1  `;
     return c.json(mePayload(rows[0] as UserRow, rows[0] as UserRow));
   },
 );

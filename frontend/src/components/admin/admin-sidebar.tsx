@@ -130,6 +130,12 @@ function routeIsActive(href: string, pathname: string) {
   return pathname === base || pathname.startsWith(`${base}/`);
 }
 
+function canonicalAdminRole(role: string | null | undefined): string {
+  if (role === "admin" || role === "administrator") return "administrator";
+  if (role === "mentor") return "instructor";
+  return role ?? "student";
+}
+
 function SidebarLink({
   item,
   active,
@@ -340,7 +346,7 @@ function RenderNavItems({
   // `AuthUser.role` is the canonical effective role (`administrator`);
   // profile.role is the storage value (`admin`) and is kept only as a
   // fallback for older session payloads.
-  const userRole = user?.role || (
+  const userRole = canonicalAdminRole(user?.role) || (
     profile?.role === "admin" ? "administrator" :
     profile?.role === "mentor" ? "instructor" :
     profile?.role || "student"
@@ -396,7 +402,7 @@ function SidebarPanel({
 }) {
   const { user, profile, signOut } = useAuth();
   const displayName = user?.first_name || user?.username || "Admin";
-  const userRole = user?.role || (
+  const userRole = canonicalAdminRole(user?.role) || (
     profile?.role === "admin" ? "administrator" :
     profile?.role === "mentor" ? "instructor" :
     profile?.role || "student"

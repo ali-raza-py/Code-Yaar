@@ -9,6 +9,7 @@ import {
 } from "./modules/auth/jwt";
 import { buildMediaUrl } from "./storage/r2";
 import { qrSvgDataUrl, renderCertificatePdf } from "./modules/certificates/pdf";
+import { normalizeRole } from "./modules/users/shared";
 
 const TEST_ENV: Env = {
   AUTH_SECRET: "test-secret-key-at-least-32-characters-long",
@@ -21,6 +22,12 @@ const TEST_ENV: Env = {
 };
 
 describe("api-worker Phase 0 & 1", () => {
+  it("normalizes stored roles to the frontend role contract", () => {
+    expect(normalizeRole("admin")).toBe("administrator");
+    expect(normalizeRole("mentor")).toBe("instructor");
+    expect(normalizeRole("student")).toBe("student");
+    expect(normalizeRole("student", true)).toBe("administrator");
+  });
   it("serves /api/health/", async () => {
     const res = await app.request("/api/health/", {}, TEST_ENV);
     expect(res.status).toBe(200);

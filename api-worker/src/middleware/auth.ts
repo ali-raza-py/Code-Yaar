@@ -33,7 +33,7 @@ export async function requireAdmin(c: Context<AppEnv>, next: Next) {
   if (!c.get("userId")) {
     return c.json({ detail: "Authentication credentials were not provided." }, 401);
   }
-  if (role !== "admin") {
+  if (role !== "admin" && role !== "administrator" && !c.get("isSuperuser")) {
     return c.json({ detail: "You do not have permission to perform this action." }, 403);
   }
   await next();

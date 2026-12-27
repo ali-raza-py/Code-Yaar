@@ -1,6 +1,7 @@
 import { fetchCourseDetailServer } from '@/lib/server-api';
 import { CourseDetailClient } from '@/components/learning/course-detail-client';
-import { NotFoundError, ServerError } from '@/components/learning/workspace/error-states';
+import { ServerError } from '@/components/learning/workspace/error-states';
+import { notFound } from 'next/navigation';
 import type { Course } from '@/types';
 
 export default async function CourseLandingPage({
@@ -12,7 +13,7 @@ export default async function CourseLandingPage({
 
   let course: Course | null = null;
   let serverError: Error | null = null;
-  let notFound = false;
+  let courseMissing = false;
 
   try {
     course = await fetchCourseDetailServer(slug);
@@ -20,7 +21,7 @@ export default async function CourseLandingPage({
     const message = err instanceof Error ? err.message : String(err);
     const status = err instanceof Error && 'status' in err ? err.status : undefined;
     if (status === 404 || message.startsWith('404')) {
-      notFound = true;
+      courseMissing = true;
     } else {
       serverError = err instanceof Error ? err : new Error('Failed to load course');
     }
@@ -30,8 +31,8 @@ export default async function CourseLandingPage({
     return <ServerError />;
   }
 
-  if (notFound || !course) {
-    return <NotFoundError resource="Course" />;
+  if (courseMissing || !course) {
+    notFound();
   }
 
   return <CourseDetailClient course={course} />;

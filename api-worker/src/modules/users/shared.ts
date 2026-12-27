@@ -69,6 +69,7 @@ export interface UserRow extends Record<string, unknown> {
   first_name: string;
   last_name: string;
   is_staff: boolean;
+  is_superuser?: boolean;
   date_joined: unknown;
   role: unknown;
   email_verified: unknown;
@@ -101,9 +102,9 @@ export function userDto(row: UserRow): AuthUser {
     last_name: asText(row.last_name),
     full_name: fullName,
     date_joined: isoOrEmpty(row.date_joined),
-    role: asRole(row.role),
+    role: asRole(row.role, Boolean(row.is_staff || row.is_superuser)),
     email_verified: asBool(row.email_verified),
-    is_super_admin: asBool(row.is_staff),
+    is_super_admin: asBool(row.is_staff || row.is_superuser),
   };
 }
 
@@ -120,7 +121,7 @@ export function profileDto(row: UserRow): UserProfileData {
     github_url: asText(row.github_url),
     linkedin_url: asText(row.linkedin_url),
     full_name: fullName,
-    role: asRole(row.role),
+    role: asRole(row.role, Boolean(row.is_staff || row.is_superuser)),
     email_verified: asBool(row.email_verified),
     email_verified_at: isoOrNull(row.email_verified_at),
     xp_points: asInt(row.xp_points),
@@ -176,9 +177,16 @@ function isoOrEmpty(value: unknown): string {
   return isoOrNull(value) ?? "";
 }
 
-function asRole(value: unknown): string {
+export function normalizeRole(value: unknown, isPrivileged = false): string {
   const text = asText(value);
+  if (isPrivileged) return "administrator";
+  if (text === "admin") return "administrator";
+  if (text === "mentor") return "instructor";
   return text || "student";
+}
+
+function asRole(value: unknown, isPrivileged = false): string {
+  return normalizeRole(value, isPrivileged);
 }
 
 function avatarUrlValue(value: unknown): string {

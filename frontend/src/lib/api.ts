@@ -649,7 +649,7 @@ async function authorizedFetch(endpoint: string, init: RequestInit = {}): Promis
 
 // ─── Auth Endpoints ─────────────────────────────────────────────────────────
 
-export type UserRole = 'student' | 'instructor' | 'administrator';
+export type UserRole = 'student' | 'instructor' | 'administrator' | 'admin';
 
 export interface AuthUser {
   id: number;
@@ -956,7 +956,7 @@ export const courses = {
   },
 
   detail: (slug: string) =>
-    request<Course>(`/courses/${slug}/`, { cachePolicy: 'courses' }),
+    request<Course>(`/courses/${encodeURIComponent(slug)}/`, { cachePolicy: 'courses' }),
 
   enroll: async (slug: string) => {
     const enrollment = await request<Enrollment>(`/courses/${slug}/enroll/`, { method: 'POST' });

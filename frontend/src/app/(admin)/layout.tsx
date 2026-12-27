@@ -19,7 +19,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       router.push("/sign-in");
       return;
     }
-    if (user.role !== "administrator") {
+    const isAdmin =
+      user.role === "administrator" ||
+      user.role === "admin" ||
+      user.is_super_admin;
+    if (!isAdmin) {
       router.push("/dashboard");
     }
   }, [user, loading, router]);

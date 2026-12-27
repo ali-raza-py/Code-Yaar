@@ -38,7 +38,11 @@ export function CourseResumeCard() {
 
         const active = enrollments.find((e) => e.status === "active") ?? enrollments[0];
         if (!active) {
-          setState({ status: "no-activity", course: await coursesApi.detail("python-foundations").catch(() => undefined) });
+          const catalog = await coursesApi.list({ page_size: 1, singlePage: true }).catch(() => []);
+          setState({
+            status: "no-activity",
+            course: catalog[0],
+          });
           return;
         }
 
@@ -92,7 +96,7 @@ export function CourseResumeCard() {
     ? state.lessonTitle ?? state.enrollment!.course_title
     : state.status === "no-activity" && state.course
       ? state.course.title
-      : "Python Foundations";
+      : "Choose your first course";
 
   return (
     <div className="relative rounded-[var(--radius-card)] border border-white/10 bg-white/[0.06] p-5 text-[var(--color-text-dark-hero)] shadow-[var(--shadow-2)] backdrop-blur-sm sm:p-7">
@@ -118,7 +122,13 @@ export function CourseResumeCard() {
             : "Sign in to save your progress and earn XP"}
         </span>
         <Link
-          href={isResume ? `/learn/${state.enrollment!.course_slug}` : "/courses/python-foundations"}
+          href={
+            isResume
+              ? `/learn/${encodeURIComponent(state.enrollment!.course_slug)}`
+              : state.course
+                ? `/courses/${encodeURIComponent(state.course.slug)}`
+                : "/courses"
+          }
           className="focus-ring inline-flex items-center gap-1 rounded font-semibold text-primary transition-colors hover:text-cta-hover"
         >
           {isResume ? "Continue" : "Open course"} <ArrowRight className="h-4 w-4" />

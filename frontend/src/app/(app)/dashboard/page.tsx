@@ -115,7 +115,7 @@ export default function DashboardPage() {
           </Link>
         </div>
         <div className="mt-10 grid gap-4 text-left sm:grid-cols-2">
-          <Link href="/courses/python-foundations" className="card-hairline p-5 transition-colors hover:border-primary">
+          <Link href="/courses" className="card-hairline p-5 transition-colors hover:border-primary">
             <h3 className="font-semibold text-foreground">Python Foundations</h3>
             <p className="mt-1 text-sm text-muted-foreground">Free, hands-on introduction course.</p>
           </Link>

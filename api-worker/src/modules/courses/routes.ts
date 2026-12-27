@@ -26,7 +26,12 @@ const CATEGORY_LABELS: Record<string, string> = {
   other: "Other",
 };
 
-const slugSchema = z.string().trim().min(1).max(150);
+const slugSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(150)
+  .transform((value) => value.toLowerCase());
 
 const catalogueQuery = z.object({
   category: z.string().trim().min(1).optional(),
