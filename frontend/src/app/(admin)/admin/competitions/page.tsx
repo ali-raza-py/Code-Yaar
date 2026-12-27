@@ -123,10 +123,10 @@ export default function AdminHackathonsPage() {
                     <tr key={comp.id} className="hover:bg-[var(--color-section-light)]">
                       <td className="px-4 py-3 font-medium">{comp.title}</td>
                       <td className="px-4 py-3">{comp.category}</td>
-                      <td className="px-4 py-3">{comp.participant_count}</td>
+                      <td className="px-4 py-3">{comp.participant_count ?? 0}</td>
                       <td className="px-4 py-3">
                         <Badge variant={comp.is_archived ? "secondary" : "outline"}>
-                          {comp.status.replace(/_/g, " ")}
+                          {(comp.status || "upcoming").replace(/_/g, " ")}
                         </Badge>
                       </td>
                       <td className="px-4 py-3">

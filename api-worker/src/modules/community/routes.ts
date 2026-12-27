@@ -20,7 +20,7 @@ function iso(value: unknown): string | null {
   return String(value);
 }
 
-function competitionStatus(r: Row): string {
+export function competitionStatus(r: Row): string {
   const now = Date.now();
   const regStart = r.registration_start ? new Date(r.registration_start).getTime() : 0;
   const regEnd = r.registration_deadline ? new Date(r.registration_deadline).getTime() : 0;

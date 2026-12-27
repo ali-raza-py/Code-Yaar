@@ -5,6 +5,7 @@ import { requireAdmin } from "../../middleware/auth";
 import { sendEmail } from "../auth/email";
 import { registerCrudRoutes } from "./crud";
 import { parsePage, paginate } from "../../utils/pagination";
+import { competitionStatus } from "../community/routes";
 
 type Row = Record<string, any>;
 
@@ -950,6 +951,24 @@ registerCrudRoutes(admin, {
     "chapter_topic", "aim", "theory", "algorithm", "code", "expected_output",
     "viva_questions", "language", "order", "is_active", "is_published",
   ],
+});
+
+// Competitions: derive the lifecycle status and registration count the admin
+// list renders (the raw table has neither column).
+registerEnrichedListRoutes(admin, {
+  path: "competitions",
+  columns: `comp.*,
+    (SELECT count(*)::int FROM learning_competitionregistration cr WHERE cr.competition_id = comp.id AND cr.registration_status IN ('registered', 'approved')) AS participant_count`,
+  from: "FROM learning_competition comp",
+  idExpr: "comp.id",
+  orderBy: "comp.created_at DESC",
+  searchColumns: ["comp.title", "comp.slug"],
+  serialize: (row) => ({
+    ...row,
+    id: num(row.id),
+    participant_count: num(row.participant_count),
+    status: competitionStatus(row),
+  }),
 });
 
 registerCrudRoutes(admin, {
