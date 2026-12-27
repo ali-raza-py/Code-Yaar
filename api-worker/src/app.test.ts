@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import app from "./app";
 import type { Env } from "./types";
 import {
@@ -10,6 +10,7 @@ import {
 import { buildMediaUrl } from "./storage/r2";
 import { qrSvgDataUrl, renderCertificatePdf } from "./modules/certificates/pdf";
 import { normalizeRole } from "./modules/users/shared";
+import { buildPublishChecklist } from "./modules/admin/studio";
 import {
   serializeAdminCourse,
   serializeAdminEnrollment,
@@ -300,5 +301,38 @@ describe("admin list serializers match the frontend admin contract", () => {
     expect(lesson.chapter_title).toBe("Basics");
     expect(lesson.course_title).toBe("Python Foundations");
     expect(lesson.exercise_count).toBe(2);
+  });
+});
+
+
+describe("buildPublishChecklist", () => {
+  const lesson = (over: Record<string, unknown> = {}) => ({
+    id: 1, title: "Intro", content_body: "Body", video_url: "", learning_objective: "Obj",
+    is_active: true, exercises: [{ id: 1, is_active: true }], ...over,
+  });
+  const bundle = (chapters: unknown[]) => ({
+    course: { title: "Course", description: "Desc" },
+    chapters,
+  });
+
+  it("passes a complete published course with no issues", () => {
+    const result = buildPublishChecklist(bundle([{ id: 1, lessons: [lesson()] }]));
+    expect(result.ok).toBe(true);
+    expect(result.blocking).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(result.counts).toMatchObject({ chapters: 1, lessons: 1, published_lessons: 1, exercises: 1 });
+  });
+
+  it("blocks publishing when there are no active lessons", () => {
+    const result = buildPublishChecklist(bundle([{ id: 1, lessons: [lesson({ is_active: false })] }]));
+    expect(result.ok).toBe(false);
+    expect(result.blocking.map((b: { code: string }) => b.code)).toContain("no_active_lessons");
+  });
+
+  it("blocks an active lesson with no content, video or exercises", () => {
+    const result = buildPublishChecklist(bundle([{ id: 1, lessons: [lesson({ content_body: "", exercises: [], learning_objective: "" })] }]));
+    expect(result.ok).toBe(false);
+    expect(result.blocking.map((b: { code: string }) => b.code)).toContain("lesson_missing_content");
+    expect(result.warnings.map((w: { code: string }) => w.code)).toContain("lessons_missing_objective");
   });
 });

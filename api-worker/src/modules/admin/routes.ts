@@ -6,6 +6,7 @@ import { sendEmail } from "../auth/email";
 import { registerCrudRoutes } from "./crud";
 import { parsePage, paginate } from "../../utils/pagination";
 import { competitionStatus } from "../community/routes";
+import { registerCourseStudioRoutes } from "./studio";
 
 type Row = Record<string, any>;
 
@@ -548,62 +549,9 @@ admin.post("/roles/", async (c) => {
 
 // ─── Course Studio & Email Campaigns ────────────────────────────────────────
 
-/** GET /api/admin/course-studio/ & /:id/ */
-admin.get("/course-studio/", async (c) => {
-  const sql = getSql(c.env);
-  const rows = await sql`
-    SELECT c.*, t.title AS track_title,
-           COUNT(DISTINCT ch.id)::int AS chapter_count,
-           COUNT(DISTINCT l.id)::int AS lesson_count
-    FROM learning_course c
-    LEFT JOIN learning_careertrack t ON t.id = c.track_id
-    LEFT JOIN learning_chapter ch ON ch.course_id = c.id
-    LEFT JOIN learning_lesson l ON l.chapter_id = ch.id
-    GROUP BY c.id, t.title
-    ORDER BY c.updated_at DESC NULLS LAST, c.id DESC
-  `;
-  return c.json(rows);
-});
-
-admin.get("/course-studio/:id/", async (c) => {
-  const sql = getSql(c.env);
-  const id = Number(c.req.param("id"));
-  const courseRows = await sql`SELECT * FROM learning_course WHERE id = ${id} LIMIT 1`;
-  const course = courseRows[0];
-  if (!course) return c.json({ detail: "Not found." }, 404);
-
-  const [chapters, lessons, exercises] = await Promise.all([
-    sql`SELECT * FROM learning_chapter WHERE course_id = ${id} ORDER BY "order" ASC, id ASC`,
-    sql`
-      SELECT l.* FROM learning_lesson l
-      JOIN learning_chapter ch ON ch.id = l.chapter_id
-      WHERE ch.course_id = ${id}
-      ORDER BY l."order" ASC, l.id ASC
-    `,
-    sql`
-      SELECT e.* FROM learning_exercise e
-      JOIN learning_lesson l ON l.id = e.lesson_id
-      JOIN learning_chapter ch ON ch.id = l.chapter_id
-      WHERE ch.course_id = ${id}
-      ORDER BY e."order" ASC, e.id ASC
-    `,
-  ]);
-
-  return c.json({ course, chapters, lessons, exercises });
-});
-
-admin.post("/course-studio/:id/publish/", async (c) => {
-  const sql = getSql(c.env);
-  const id = Number(c.req.param("id"));
-  const rows = await sql`
-    UPDATE learning_course
-    SET is_published = true, is_active = true, updated_at = now()
-    WHERE id = ${id}
-    RETURNING *
-  `;
-  if (!rows[0]) return c.json({ detail: "Not found." }, 404);
-  return c.json(rows[0]);
-});
+// Course Creation Studio: bundle, authoring CRUD, checklist and publication
+// lifecycle. Implemented in ./studio.ts and mounted under /api/admin/course-studio.
+registerCourseStudioRoutes(admin);
 
 /** POST /api/admin/email-campaigns/:id/send/ — dispatches campaign via Resend */
 admin.post("/email-campaigns/:id/send/", async (c) => {
