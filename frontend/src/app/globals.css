@@ -827,6 +827,21 @@ html.dark {
   transition: background var(--duration-fast) var(--ease-smooth);
 }
 
+/* Lesson / editor divider (desktop). */
+.workspace-splitter-col {
+  flex: 0 0 6px;
+  cursor: col-resize;
+  touch-action: none;
+  background: var(--editor-border);
+  transition: background var(--duration-fast) var(--ease-smooth);
+}
+
+@media (hover: hover) {
+  .workspace-splitter-col:hover {
+    background: var(--color-cta-emerald);
+  }
+}
+
 @media (hover: hover) {
   .workspace-splitter-row:hover {
     background: var(--color-cta-emerald);

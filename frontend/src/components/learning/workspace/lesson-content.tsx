@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import type { LessonDetail, TextbookReference } from '@/types';
 import RunCodeBlock from './runnable-code-block';
+import VideoLesson from './video-lesson';
 
 interface LessonContentProps {
   lesson: LessonDetail;
@@ -12,6 +13,7 @@ interface LessonContentProps {
    * a Run button (we never advertise execution that isn't wired up).
    */
   onRunSandbox?: (code: string, language: string) => Promise<string>;
+  onVideoProgress?: (lessonId: number, watchedSeconds: number, force?: boolean) => void;
 }
 
 /**
@@ -229,7 +231,7 @@ function renderContent(body: string, onRunSandbox?: (code: string, language: str
   return elements;
 }
 
-export default function LessonContent({ lesson, onRunSandbox }: LessonContentProps) {
+export default function LessonContent({ lesson, onRunSandbox, onVideoProgress }: LessonContentProps) {
   const reference = lesson.textbook_reference;
   const badge = reference ? SOURCE_BADGES[reference.source_type] : null;
 
@@ -273,6 +275,15 @@ export default function LessonContent({ lesson, onRunSandbox }: LessonContentPro
       </div>
 
       {/* Lesson Body */}
+      {lesson.content_type === 'video' && lesson.video_url ? (
+        <div className="mb-6">
+          <VideoLesson videoUrl={lesson.video_url} title={lesson.title} durationSeconds={lesson.video_duration_seconds} lessonId={lesson.id} initialSeconds={lesson.video_watched_seconds} onProgress={(seconds, force) => onVideoProgress?.(lesson.id, seconds, force)} />
+        </div>
+      ) : lesson.content_type === 'video' ? (
+        <div role="status" className="mb-6 rounded-xl border border-border bg-muted/50 p-4 text-sm text-muted-foreground">
+          A video has not been added to this lesson yet. The lesson notes below remain available.
+        </div>
+      ) : null}
       <div className="prose-learning">
         {renderContent(lesson.content_body, onRunSandbox)}
       </div>

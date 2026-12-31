@@ -296,6 +296,7 @@ export interface LessonDetail extends LessonSummary {
   content_body: string;
   video_url: string;
   video_duration_seconds: number;
+  video_watched_seconds?: number;
   is_free_preview: boolean;
   exercises: ExerciseSummary[];
   prev_lesson: { slug: string; title: string } | null;

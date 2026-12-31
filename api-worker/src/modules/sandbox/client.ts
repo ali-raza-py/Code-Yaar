@@ -57,7 +57,11 @@ export async function executeInSandbox(
     };
   }
 
-  const language = params.language === "cpp" || params.language === "c++" ? "cpp" : "python";
+  const requestedLanguage = params.language.trim().toLowerCase();
+  if (!["python", "py", "cpp", "c++"].includes(requestedLanguage)) {
+    return { status: "unavailable", output: "", error: `Execution for ${params.language} is not supported by the configured sandbox.`, execution_time_ms: 0 };
+  }
+  const language = requestedLanguage === "cpp" || requestedLanguage === "c++" ? "cpp" : "python";
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };

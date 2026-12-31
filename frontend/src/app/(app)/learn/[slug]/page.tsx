@@ -1,8 +1,10 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
+import { ChevronLeft, ChevronRight, ListTree } from 'lucide-react';
 import { ApiError, auth, courses as coursesApi, exercises as exercisesApi, sandbox } from '@/lib/api';
 import type { RunnableLanguage } from '@/lib/api';
 import { useAuth } from '@/hooks/use-auth';
@@ -83,8 +85,12 @@ function Workspace() {
   const [editorPct, setEditorPct] = useState(62);
   const [mobileTab, setMobileTab] = useState<'code' | 'output'>('code');
   const [isDesktop, setIsDesktop] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'lesson' | 'workspace'>('lesson');
+  const [rightPanePct, setRightPanePct] = useState(50);
+  const workspaceAreaRef = useRef<HTMLDivElement>(null);
   const rightPaneRef = useRef<HTMLDivElement>(null);
   const submitStartedAt = useRef<number>(0);
+  const lastVideoSaved = useRef({ lessonId: -1, seconds: -10 });
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
@@ -225,6 +231,31 @@ function Workspace() {
     window.addEventListener('pointerup', up);
   }, []);
 
+  const startPaneDrag = useCallback((event: React.PointerEvent) => {
+    event.preventDefault();
+    const area = workspaceAreaRef.current;
+    if (!area) return;
+    const move = (pointer: PointerEvent) => {
+      const rect = area.getBoundingClientRect();
+      const next = ((rect.right - pointer.clientX) / rect.width) * 100;
+      setRightPanePct(Math.min(65, Math.max(35, next)));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }, []);
+
+  const saveVideoProgress = useCallback((lessonId: number, seconds: number, force = false) => {
+    if (!user || (!force && seconds - (lastVideoSaved.current.lessonId === lessonId ? lastVideoSaved.current.seconds : -10) < 10)) return;
+    lastVideoSaved.current = { lessonId, seconds };
+    void coursesApi.saveVideoProgress(lessonId, seconds).catch(() => {
+      // Playback stays usable if progress storage is briefly unavailable.
+    });
+  }, [user]);
+
   // ── Actions (all real API calls) ──────────────────────────────────────────
   const handleRun = useCallback(async () => {
     if (!exercise) return;
@@ -238,9 +269,9 @@ function Workspace() {
     setResult(null);
     try {
       const runResult = await withTransportRetry(() => exercisesApi.run(exercise.id, code));
-      // A program may legitimately print nothing; say so instead of leaving
-      // the panel on its "run your code" placeholder.
-      setOutput(runResult.error || runResult.output || '(no output)');
+      const tests = runResult.test_results?.map((test) => `Test ${test.test}: ${test.status} — ${test.message}`).join('\n') ?? '';
+      const execution = runResult.error || runResult.output || (runResult.status === 'success' ? '(no output)' : 'Execution unavailable.');
+      setOutput([execution, tests].filter(Boolean).join('\n\n'));
     } catch (reason) {
       setOutput('');
       setNotice(reason instanceof ApiError
@@ -447,6 +478,7 @@ function Workspace() {
         onToggle={() => setSidebarOpen(!sidebarOpen)}
         courseProgress={course.progress_percentage ?? 0}
         courseTitle={course.title}
+        courseDescription={course.description}
       />
 
       {/* Mobile drawer backdrop */}
@@ -459,36 +491,30 @@ function Workspace() {
       )}
 
       {/* ── Main Content Area ───────────────────────────────────── */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top Bar */}
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-border bg-card px-4">
-          <div className="flex items-center gap-3">
-            {!sidebarOpen && (
-              <button
-                onClick={() => setSidebarOpen(true)}
-                aria-label="Open course navigation"
-                className="focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
-                </svg>
-              </button>
-            )}
-            <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
-              <Link href="/learn" className="focus-ring rounded text-muted-foreground transition-colors hover:text-foreground">
-                {course.title}
-              </Link>
-              <span aria-hidden className="text-border">/</span>
-              <span className="text-foreground">
-                {lesson
-                  ? `Chapter ${activeChapter?.order ?? '?'} · Lesson ${lesson.order}`
-                  : 'Loading lesson…'}
-              </span>
+        <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+            <Link href="/learn" aria-label="Code Yaar learning home" className="focus-ring hidden shrink-0 rounded-md sm:block">
+              <Image src="/brand/logo-mark.png" alt="Code Yaar" width={30} height={30} priority />
+            </Link>
+            <button type="button" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label={sidebarOpen ? 'Close course outline' : 'Open course outline'} className="focus-ring inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">
+              <ListTree aria-hidden="true" className="h-5 w-5" />
+            </button>
+            <nav aria-label="Breadcrumb" className="min-w-0 text-xs sm:text-sm">
+              <div className="flex items-center gap-1.5 text-muted-foreground">
+                <Link href="/learn" className="focus-ring truncate rounded hover:text-foreground">Learn</Link>
+                <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{course.title}</span>
+              </div>
+              <p className="truncate font-semibold text-foreground">{lesson?.title ?? 'Loading lesson…'}</p>
             </nav>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+            {lesson?.prev_lesson && <Link href={`/learn/${course.slug}?lesson=${lesson.prev_lesson.slug}`} aria-label={`Previous lesson: ${lesson.prev_lesson.title}`} className="focus-ring inline-flex h-10 w-9 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground"><ChevronLeft aria-hidden="true" className="h-4 w-4" /></Link>}
+            {lesson?.next_lesson && <Link href={`/learn/${course.slug}?lesson=${lesson.next_lesson.slug}`} aria-label={`Next lesson: ${lesson.next_lesson.title}`} className="focus-ring inline-flex h-10 w-9 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground"><ChevronRight aria-hidden="true" className="h-4 w-4" /></Link>}
             {xpAnimation && <XPBadge amount={xpAnimation} />}
-            <span className="inline-flex items-center gap-1 rounded-pill bg-cta/10 px-2.5 py-1 text-sm font-semibold text-[var(--difficulty-easy)]">
+            <span className="inline-flex items-center gap-1 rounded-pill bg-cta/10 px-2 py-1 text-xs font-semibold text-[var(--difficulty-easy)] sm:px-2.5 sm:text-sm">
               <span aria-hidden>⚡</span> {profileXp !== null ? `${profileXp.toLocaleString()} XP` : user ? '—' : 'Sign in'}
             </span>
           </div>
@@ -516,13 +542,18 @@ function Workspace() {
           </div>
         )}
 
-        {/* Content: Lesson + Workspace — column on mobile, split on desktop */}
-        <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
+        {!isDesktop && <div className="grid shrink-0 grid-cols-2 border-b border-border bg-card p-1.5">
+          <button type="button" onClick={() => setMobilePane('lesson')} aria-pressed={mobilePane === 'lesson'} className={`seg-tab ${mobilePane === 'lesson' ? 'seg-tab-active' : ''}`}>Lesson</button>
+          <button type="button" onClick={() => setMobilePane('workspace')} aria-pressed={mobilePane === 'workspace'} className={`seg-tab ${mobilePane === 'workspace' ? 'seg-tab-active' : ''}`}>Workspace</button>
+        </div>}
+
+        {/* Lesson and code workspace share a draggable desktop split. */}
+        <div ref={workspaceAreaRef} className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
           {/* Lesson Content */}
-          <div className="min-h-0 flex-1 overflow-y-auto border-b border-border lg:flex-1 lg:border-b-0 lg:border-r">
+          <div className={`min-h-0 min-w-0 overflow-y-auto border-b border-border lg:border-b-0 ${isDesktop ? '' : mobilePane === 'lesson' ? 'flex-1' : 'hidden'}`} style={isDesktop ? { width: `calc(${100 - rightPanePct}% - 3px)`, flex: '0 0 auto' } : undefined}>
             {lesson ? (
               <>
-                <LessonContent key={lesson.slug} lesson={lesson} onRunSandbox={runSnippet} />
+                <LessonContent key={lesson.slug} lesson={lesson} onRunSandbox={runSnippet} onVideoProgress={saveVideoProgress} />
                 {notice && (
                   <div className="mx-auto max-w-3xl px-6 pb-4">
                     <p role="alert" className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground">
@@ -530,7 +561,7 @@ function Workspace() {
                     </p>
                   </div>
                 )}
-                {/* Lesson actions: complete + prev/next (order from the API) */}
+                {/* Lesson actions */}
                 <div className="mx-auto max-w-3xl px-6 pb-6">
                   {lesson.progress_status !== 'completed' && (
                     <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -548,32 +579,6 @@ function Workspace() {
                       </span>
                     </div>
                   )}
-                  <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
-                    {lesson.prev_lesson ? (
-                      <Link
-                        href={`/learn/${course.slug}?lesson=${lesson.prev_lesson.slug}`}
-                        className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      >
-                        <span aria-hidden>←</span>
-                        <span className="max-w-[12rem] truncate">{lesson.prev_lesson.title}</span>
-                      </Link>
-                    ) : (
-                      <span aria-hidden className="min-h-11" />
-                    )}
-                    {lesson.next_lesson ? (
-                      <Link
-                        href={`/learn/${course.slug}?lesson=${lesson.next_lesson.slug}`}
-                        className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md bg-cta px-4 py-2 text-sm font-semibold text-cta-fg transition-colors hover:bg-cta-hover"
-                      >
-                        <span className="max-w-[12rem] truncate">{lesson.next_lesson.title}</span>
-                        <span aria-hidden>→</span>
-                      </Link>
-                    ) : (
-                      <span className="text-sm font-medium text-muted-foreground">
-                        This is the last lesson of the course.
-                      </span>
-                    )}
-                  </div>
                 </div>
                 {/* Certificate status belongs at the end of the course, next to
                     the final quiz that gates it. */}
@@ -591,10 +596,13 @@ function Workspace() {
             )}
           </div>
 
+          {isDesktop && <div className="workspace-splitter-col" onPointerDown={startPaneDrag} role="separator" aria-orientation="vertical" aria-label="Resize lesson and workspace" />}
+
           {/* Workspace — exercise + resizable (desktop) / tabbed (mobile) editor↔output */}
           <div
             ref={rightPaneRef}
-            className="flex h-[55%] w-full shrink-0 flex-col overflow-hidden editor-surface lg:h-auto lg:w-[520px]"
+            className={`flex min-h-0 min-w-0 flex-col overflow-hidden editor-surface ${isDesktop ? 'shrink-0' : mobilePane === 'workspace' ? 'h-full flex-1' : 'hidden'}`}
+            style={isDesktop ? { width: `calc(${rightPanePct}% - 3px)` } : undefined}
           >
             {exercise ? (
               <>

@@ -4,6 +4,7 @@ import type { AppEnv } from "../../types";
 import { getSql, type Sql } from "../../database/client";
 import { parsePage, paginate } from "../../utils/pagination";
 import { requireAuth } from "../../middleware/auth";
+import { executeInSandbox, runChallengeTestCases } from "../sandbox/client";
 
 /**
  * Learner-facing catalogue: career tracks, courses, chapters and lessons.
@@ -284,6 +285,7 @@ function lessonDetail(
   progressStatus: string,
   prev: Row | null,
   next: Row | null,
+  videoWatchedSeconds = 0,
 ): Row {
   return {
     id: row.id,
@@ -297,6 +299,7 @@ function lessonDetail(
     content_body: row.content_body,
     video_url: row.video_url,
     video_duration_seconds: num(row.video_duration_seconds),
+    video_watched_seconds: videoWatchedSeconds,
     order: num(row.order),
     duration_minutes: num(row.duration_minutes),
     xp_reward: num(row.xp_reward),
@@ -1100,7 +1103,8 @@ courses.get("/lessons/:slug/", async (c) => {
   `;
 
   const status = progress.get(num(target.id)) ?? "not_started";
-  return c.json(lessonDetail(target, exerciseRows, status, prev, next));
+  const watchedRows = uid ? await sql`SELECT video_watched_seconds FROM learning_lessonprogress WHERE user_id = ${uid} AND lesson_id = ${num(target.id)} LIMIT 1` : [];
+  return c.json(lessonDetail(target, exerciseRows, status, prev, next, num(watchedRows[0]?.video_watched_seconds)));
 });
 
 /** GET /courses/:slug/lessons/:lessonSlug/ - a single lesson, scoped to its course.
@@ -1149,7 +1153,34 @@ courses.get("/courses/:slug/lessons/:lessonSlug/", async (c) => {
   `;
 
   const status = progress.get(num(target.id)) ?? "not_started";
-  return c.json(lessonDetail(target, exerciseRows, status, prev, next));
+  const watchedRows = uid ? await sql`SELECT video_watched_seconds FROM learning_lessonprogress WHERE user_id = ${uid} AND lesson_id = ${num(target.id)} LIMIT 1` : [];
+  return c.json(lessonDetail(target, exerciseRows, status, prev, next, num(watchedRows[0]?.video_watched_seconds)));
+});
+
+/** POST /lessons/:id/video-progress/ - save the real playback position. */
+courses.post("/lessons/:id/video-progress/", requireAuth, async (c) => {
+  const idParam = c.req.param("id");
+  const lessonId = Number.parseInt(idParam ?? "", 10);
+  if (!Number.isSafeInteger(lessonId) || lessonId <= 0) return c.json({ detail: "Not found." }, 404);
+  const body = await c.req.json().catch(() => ({}));
+  const seconds = Number(body.seconds);
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > 86400) return c.json({ detail: "Invalid video position." }, 400);
+  const sql = getSql(c.env);
+  const uid = Number(c.get("userId"));
+  const rows = await sql`SELECT id, video_duration_seconds FROM learning_lesson WHERE id = ${lessonId} AND is_active = true AND video_url <> '' LIMIT 1`;
+  if (!rows[0]) return c.json({ detail: "Not found." }, 404);
+  if (num(rows[0].video_duration_seconds) > 0 && seconds > num(rows[0].video_duration_seconds) + 2) {
+    return c.json({ detail: "Video position is beyond the lesson duration." }, 400);
+  }
+  await sql`
+    INSERT INTO learning_lessonprogress (user_id, lesson_id, status, time_spent_seconds, video_watched_seconds, updated_at)
+    VALUES (${uid}, ${lessonId}, 'in_progress', 0, ${Math.floor(seconds)}, now())
+    ON CONFLICT (user_id, lesson_id) DO UPDATE
+    SET video_watched_seconds = ${Math.floor(seconds)},
+        status = CASE WHEN learning_lessonprogress.status IN ('completed', 'mastered') THEN learning_lessonprogress.status ELSE 'in_progress' END,
+        updated_at = now()
+  `;
+  return c.json({ saved: true, video_watched_seconds: Math.floor(seconds) });
 });
 
 /** POST /courses/:slug/enroll/ - enrol the current user in a course (idempotent). */
@@ -1209,6 +1240,10 @@ courses.post("/lessons/:id/complete/", requireAuth, async (c) => {
   const lesson = lessonRows[0];
   if (!lesson) return c.json({ detail: "Not found." }, 404);
 
+  // Serialize duplicate completion requests for this user/lesson pair. This
+  // makes the progress check and XP award idempotent under concurrent clicks.
+  await sql`SELECT pg_advisory_lock(${uid}, ${lessonId})`;
+  try {
   const progress = await loadProgressMap(sql, uid);
   const already = progress.get(lessonId);
 
@@ -1266,10 +1301,12 @@ courses.post("/lessons/:id/complete/", requireAuth, async (c) => {
       ? "Lesson completed."
       : `Solve ${remaining} more exercise${remaining !== 1 ? "s" : ""} to complete this lesson.`,
   });
+  } finally {
+    await sql`SELECT pg_advisory_unlock(${uid}, ${lessonId})`;
+  }
 });
 
-/** POST /exercises/:id/run/ - run code (honest: sandbox execution is not
- * available in the Worker; returns 'running' so the client can poll/submit). */
+/** POST /exercises/:id/run/ - execute learner code through the configured runner. */
 courses.post("/exercises/:id/run/", requireAuth, async (c) => {
   const idParam = c.req.param("id");
   if (!idParam) return c.json({ detail: "Not found." }, 404);
@@ -1279,7 +1316,7 @@ courses.post("/exercises/:id/run/", requireAuth, async (c) => {
   const uid = Number(c.get("userId"));
 
   const rows = await sql`
-    SELECT id, exercise_type, language, starter_code
+    SELECT id, exercise_type, language, starter_code, test_cases
     FROM learning_exercise
     WHERE id = ${exerciseId} AND is_active = true
     LIMIT 1
@@ -1290,18 +1327,24 @@ courses.post("/exercises/:id/run/", requireAuth, async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const code = typeof body.code === "string" ? body.code : asText(exercise.starter_code);
 
+  const execution = await executeInSandbox(c.env, { code, language: asText(exercise.language), stdin: typeof body.stdin === "string" ? body.stdin : "" });
+  const cases = asJsonArray(exercise.test_cases);
+  const testResults = cases.length && execution.status === "success"
+    ? await runChallengeTestCases(c.env, code, asText(exercise.language), cases)
+    : [];
   const attempt = await sql`
     INSERT INTO learning_exerciseattempt (user_id, exercise_id, status, submitted_code, output, error_message, feedback, test_results, hints_used, time_spent_seconds, xp_earned, attempt_number, created_at)
-    VALUES (${uid}, ${exerciseId}, 'running', ${code}, '', '', 'Code execution sandbox is not available in this Worker.', '[]', 0, 0, 0,
+    VALUES (${uid}, ${exerciseId}, 'running', ${code}, ${execution.output}, ${execution.error}, ${execution.status === "success" ? "Code ran successfully." : execution.error}, ${JSON.stringify(testResults)}, 0, 0, 0,
       (SELECT COALESCE(MAX(attempt_number), 0) + 1 FROM learning_exerciseattempt
        WHERE user_id = ${uid} AND exercise_id = ${exerciseId}), now())
     RETURNING id
   `;
-
   return c.json({
-    status: "running",
-    output: "",
-    error: "Code execution sandbox is not available in this Worker; use submit for answer-checkable exercises.",
+    status: execution.status,
+    output: execution.output,
+    error: execution.error,
+    execution_time_ms: execution.execution_time_ms,
+    test_results: testResults.map(({ test, status: testStatus, message }) => ({ test, status: testStatus, message })),
     attempt_id: num(attempt[0]?.id),
   });
 });
@@ -1318,7 +1361,7 @@ courses.post("/exercises/:id/submit/", requireAuth, async (c) => {
 
   const exerciseRows = await sql`
     SELECT id, exercise_type, language, expected_output, choices, xp_reward,
-           max_attempts, explain, lesson_id
+           max_attempts, explain, lesson_id, test_cases, hidden_tests
     FROM learning_exercise
     WHERE id = ${exerciseId} AND is_active = true
     LIMIT 1
@@ -1327,6 +1370,9 @@ courses.post("/exercises/:id/submit/", requireAuth, async (c) => {
   if (!exercise) return c.json({ detail: "Not found." }, 404);
 
   const body = await c.req.json().catch(() => ({}));
+  // Serialize retries and concurrent submissions for this learner/exercise.
+  await sql`SELECT pg_advisory_lock(${uid}, ${exerciseId})`;
+  try {
   const submissionId = typeof body.submission_id === "string" && body.submission_id
     ? body.submission_id
     : null;
@@ -1363,7 +1409,7 @@ courses.post("/exercises/:id/submit/", requireAuth, async (c) => {
 
   // Attempt limit.
   const prior = await sql`
-    SELECT count(*)::int AS n, count(*) FILTER (WHERE status = 'correct')::int AS solved
+    SELECT count(*) FILTER (WHERE status <> 'running')::int AS n, count(*) FILTER (WHERE status = 'correct')::int AS solved
     FROM learning_exerciseattempt
     WHERE user_id = ${uid} AND exercise_id = ${exerciseId}
   `;
@@ -1408,10 +1454,27 @@ courses.post("/exercises/:id/submit/", requireAuth, async (c) => {
     feedback = status === "correct" ? "Correct answer." : "Incorrect answer.";
     output = submitted;
   } else {
-    // code / debugging: cannot safely execute in the Worker.
-    status = "running";
-    feedback = "Code execution is not available in this Worker; run in a sandboxed environment.";
-    error = "sandbox_unavailable";
+    const visible = asJsonArray(exercise.test_cases);
+    const hidden = asJsonArray(exercise.hidden_tests);
+    const tests = [...visible, ...hidden];
+    if (tests.length === 0) {
+      status = "running";
+      feedback = "This code exercise has no configured test cases, so it cannot be graded yet.";
+      error = "tests_unavailable";
+    } else {
+      const graded = await runChallengeTestCases(c.env, code, asText(exercise.language), tests);
+      testResults.push(...graded.slice(0, visible.length).map(({ test, status: testStatus, message, expected, actual }) => ({ test, status: testStatus, message, expected, actual })));
+      const hiddenStatuses = graded.slice(visible.length).map(({ test, status: testStatus, message }) => ({ test: visible.length + test, status: testStatus, message }));
+      testResults.push(...hiddenStatuses);
+      if (graded.some((test) => test.status === "pending" || test.status === "error")) {
+        status = "running";
+        feedback = "The sandbox could not finish grading this submission. Try again when execution is available.";
+        error = "sandbox_unavailable";
+      } else {
+        status = graded.length > 0 && graded.every((test) => test.status === "passed") ? "correct" : "incorrect";
+        feedback = status === "correct" ? "All tests passed." : "One or more tests did not pass.";
+      }
+    }
   }
 
   const xpEarned = status === "correct" && !alreadySolved ? num(exercise.xp_reward) : 0;
@@ -1461,6 +1524,9 @@ courses.post("/exercises/:id/submit/", requireAuth, async (c) => {
     attempt_id: attemptId,
     duplicate: false,
   });
+  } finally {
+    await sql`SELECT pg_advisory_unlock(${uid}, ${exerciseId})`;
+  }
 });
 
 /** GET /exercises/:id/hint/ - next available hint. */

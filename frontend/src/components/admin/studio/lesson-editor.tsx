@@ -71,6 +71,8 @@ function LessonEditorForm({
 }: LessonEditorProps) {
   const [title, setTitle] = useState(lesson.title);
   const [objective, setObjective] = useState(lesson.learning_objective);
+  const [videoUrl, setVideoUrl] = useState(lesson.video_url || '');
+  const [videoDuration, setVideoDuration] = useState(lesson.video_duration_seconds || 0);
   const [notes, setNotes] = useState(lesson.instructor_notes || '');
   const [duration, setDuration] = useState(lesson.duration_minutes);
   const [xp, setXp] = useState(lesson.xp_reward);
@@ -127,6 +129,8 @@ function LessonEditorForm({
       const saved = await adminApi.studioUpdateLesson(courseId, lesson.id, {
         title,
         learning_objective: objective,
+        video_url: videoUrl,
+        video_duration_seconds: videoDuration,
         instructor_notes: notes,
         duration_minutes: duration,
         xp_reward: xp,
@@ -148,7 +152,7 @@ function LessonEditorForm({
     } finally {
       setSaving(false);
     }
-  }, [courseId, duration, isActive, isRequired, markdown, lesson.id, notes, objective, onSaved, prerequisite, title, xp]);
+  }, [courseId, duration, isActive, isRequired, markdown, lesson.id, notes, objective, onSaved, prerequisite, title, videoDuration, videoUrl, xp]);
 
   const renderBlock = (block: LessonBlock, index: number) => {
     const key = blockKeyPrefix(block, index);
@@ -389,6 +393,15 @@ function LessonEditorForm({
               value={duration}
               onChange={(e) => { setDuration(Number(e.target.value) || 0); setDirty(true); }}
             />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="lesson-video-url">Video URL</Label>
+            <Input id="lesson-video-url" type="url" value={videoUrl} placeholder="https://…" onChange={(e) => { setVideoUrl(e.target.value); setDirty(true); }} />
+            <p className="text-xs text-muted-foreground">Leave empty when this lesson has no hosted video.</p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="lesson-video-duration">Video duration (seconds)</Label>
+            <Input id="lesson-video-duration" type="number" min={0} value={videoDuration} onChange={(e) => { setVideoDuration(Number(e.target.value) || 0); setDirty(true); }} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="lesson-xp">XP reward</Label>

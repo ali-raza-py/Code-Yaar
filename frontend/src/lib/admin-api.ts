@@ -547,6 +547,7 @@ export interface StudioLesson {
   learning_objective: string;
   content_body: string;
   video_url: string;
+  video_duration_seconds: number;
   order: number;
   duration_minutes: number;
   xp_reward: number;

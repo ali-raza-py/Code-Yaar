@@ -977,9 +977,7 @@ export const courses = {
     }),
 
   lessonDetail: (courseSlug: string, lessonSlug: string) =>
-    request<LessonDetail>(`/courses/${courseSlug}/lessons/${lessonSlug}/`, {
-      cachePolicy: 'courses',
-    }),
+    request<LessonDetail>(`/courses/${courseSlug}/lessons/${lessonSlug}/`),
 
   // Mark a lesson complete. Server-side rule: lessons with exercises only
   // complete when every active exercise is solved; reading lessons are
@@ -994,6 +992,12 @@ export const courses = {
     }>(`/lessons/${lessonId}/complete/`, { method: 'POST' });
     return result;
   },
+
+  saveVideoProgress: (lessonId: number, seconds: number) =>
+    request<{ saved: boolean; video_watched_seconds: number }>(`/lessons/${lessonId}/video-progress/`, {
+      method: 'POST',
+      body: JSON.stringify({ seconds }),
+    }),
 };
 
 // ─── Practicals Endpoints ──────────────────────────────────────────────────
@@ -1110,7 +1114,7 @@ export const exercises = {
     request<ExerciseDetail>(`/exercises/${exerciseId}/`),
 
   run: (exerciseId: number, code: string) =>
-    request<{ status: string; output: string; error: string; attempt_id: number }>(
+    request<{ status: string; output: string; error: string; attempt_id: number; test_results?: { test: number; status: string; message: string }[] }>(
       `/exercises/${exerciseId}/run/`,
       { method: 'POST', body: JSON.stringify({ code }) }
     ),
