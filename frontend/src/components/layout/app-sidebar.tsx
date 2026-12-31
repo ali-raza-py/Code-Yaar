@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -645,7 +645,7 @@ export function AppSidebar({
           </button>
         </div>
       ) : (
-        <aside className="fixed inset-y-0 left-0 z-40 hidden w-[272px] md:flex">
+        <aside className="fixed inset-x-0 bottom-0 top-16 z-40 hidden w-[272px] md:flex">
           <SidebarPanel
             pathname={pathname}
             searchParams={searchParams}
@@ -656,7 +656,7 @@ export function AppSidebar({
         </aside>
       )}
 
-      <header className="fixed inset-x-0 top-0 z-30 flex h-14 items-center border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
+      <header className="fixed inset-x-0 top-16 z-30 flex h-14 items-center border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
         <button
           type="button"
           aria-label="Open navigation"

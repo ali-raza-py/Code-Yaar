@@ -45,8 +45,8 @@ export default function nextConfig(phase: string): NextConfig {
           port: api.port,
           pathname: "/media/**",
         }] : []),
-        { protocol: 'https', hostname: 'code-yaar.ethiodeploy.app' },
-        { protocol: 'https', hostname: '*.ethiodeploy.app' },
+        { protocol: 'https', hostname: '*.workers.dev' },
+        { protocol: 'https', hostname: '*.cloudflare.dev' },
         ...(phase === PHASE_DEVELOPMENT_SERVER ? [
           new URL('http://localhost:8000/**'),
           new URL('http://127.0.0.1:8000/**'),

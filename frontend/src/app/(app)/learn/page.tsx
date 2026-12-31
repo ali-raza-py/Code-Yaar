@@ -16,7 +16,7 @@ function LearnContent() {
   const viewParam = searchParams.get("view");
   const trackParam = searchParams.get("track") ?? undefined;
   const [category, setCategory] = useState("All");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => searchParams.get("q") ?? "");
 
   // Legacy ?view=tracks / ?track= links are redirects, not a course view: the
   // catalogue query stays disabled for them so the redirect never pays for a
