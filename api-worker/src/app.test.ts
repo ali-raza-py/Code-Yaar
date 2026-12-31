@@ -21,6 +21,7 @@ import {
 import { serializeAchievement } from "./modules/gamification/routes";
 import {
   adjacentLessons,
+  exerciseList,
   serializeExerciseDetail,
 } from "./modules/courses/routes";
 
@@ -35,6 +36,20 @@ const TEST_ENV: Env = {
 };
 
 describe("api-worker Phase 0 & 1", () => {
+  it("normalizes lesson exercise IDs to numbers", () => {
+    expect(exerciseList({
+      id: "93",
+      title: "Role of CSS",
+      slug: "role-of-css",
+      exercise_type: "multiple_choice",
+      difficulty: "easy",
+      language: "none",
+      xp_reward: "25",
+      order: "1",
+      hint_count: "0",
+    })).toMatchObject({ id: 93, xp_reward: 25, order: 1, hint_count: 0 });
+  });
+
   it("serializes public exercise details without revealing grading data", () => {
     const detail = serializeExerciseDetail(
       {

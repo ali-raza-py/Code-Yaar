@@ -511,8 +511,14 @@ function Workspace() {
         {/* Top Bar */}
         <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-            <Link href="/learn" aria-label="Code Yaar learning home" className="focus-ring hidden shrink-0 rounded-md sm:block">
+            <Link
+              href="/"
+              aria-label="Code Yaar home"
+              title="Home"
+              className="focus-ring inline-flex shrink-0 items-center gap-1 rounded-md"
+            >
               <Image src="/brand/logo-mark.png" alt="Code Yaar" width={30} height={30} priority />
+              <span className="hidden text-xs font-medium text-muted-foreground sm:inline">Home</span>
             </Link>
             <button type="button" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label={sidebarOpen ? 'Close course outline' : 'Open course outline'} className="focus-ring inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">
               <ListTree aria-hidden="true" className="h-5 w-5" />
@@ -535,7 +541,7 @@ function Workspace() {
                 className="focus-ring inline-flex h-10 items-center justify-center gap-1 rounded-lg border border-border px-2 text-muted-foreground hover:bg-muted hover:text-foreground sm:px-2.5"
               >
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-                <span className="hidden text-xs font-medium sm:inline">Previous</span>
+                <span className="text-[11px] font-medium sm:text-xs">Previous</span>
               </Link>
             ) : (
               <button
@@ -546,7 +552,7 @@ function Workspace() {
                 className="inline-flex h-10 cursor-not-allowed items-center justify-center gap-1 rounded-lg border border-border px-2 text-muted-foreground/50 sm:px-2.5"
               >
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-                <span className="hidden text-xs font-medium sm:inline">Previous</span>
+                <span className="text-[11px] font-medium sm:text-xs">Previous</span>
               </button>
             ))}
             {lesson && (lesson.next_lesson ? (
@@ -556,7 +562,7 @@ function Workspace() {
                 title={`Next: ${lesson.next_lesson.title}`}
                 className="focus-ring inline-flex h-10 items-center justify-center gap-1 rounded-lg border border-border px-2 text-muted-foreground hover:bg-muted hover:text-foreground sm:px-2.5"
               >
-                <span className="hidden text-xs font-medium sm:inline">Next</span>
+                <span className="text-[11px] font-medium sm:text-xs">Next</span>
                 <ChevronRight aria-hidden="true" className="h-4 w-4" />
               </Link>
             ) : (
@@ -567,7 +573,7 @@ function Workspace() {
                 title="This is the last lesson"
                 className="inline-flex h-10 cursor-not-allowed items-center justify-center gap-1 rounded-lg border border-border px-2 text-muted-foreground/50 sm:px-2.5"
               >
-                <span className="hidden text-xs font-medium sm:inline">Next</span>
+                <span className="text-[11px] font-medium sm:text-xs">Next</span>
                 <ChevronRight aria-hidden="true" className="h-4 w-4" />
               </button>
             ))}

@@ -245,9 +245,9 @@ async function loadCourseLessons(sql: Sql, courseId: number): Promise<Row[]> {
   `;
 }
 
-function exerciseList(row: Row): Row {
+export function exerciseList(row: Row): Row {
   return {
-    id: row.id,
+    id: num(row.id),
     title: row.title,
     slug: row.slug,
     exercise_type: row.exercise_type,
