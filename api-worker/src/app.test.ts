@@ -18,6 +18,11 @@ import {
   serializeAdminStudent,
   serializeAdminTrack,
 } from "./modules/admin/routes";
+import { serializeAchievement } from "./modules/gamification/routes";
+import {
+  adjacentLessons,
+  serializeExerciseDetail,
+} from "./modules/courses/routes";
 
 const TEST_ENV: Env = {
   AUTH_SECRET: "test-secret-key-at-least-32-characters-long",
@@ -30,6 +35,85 @@ const TEST_ENV: Env = {
 };
 
 describe("api-worker Phase 0 & 1", () => {
+  it("serializes public exercise details without revealing grading data", () => {
+    const detail = serializeExerciseDetail(
+      {
+        id: "93",
+        title: "Choose an answer",
+        slug: "choose-an-answer",
+        exercise_type: "output_prediction",
+        difficulty: "easy",
+        language: "none",
+        lesson_title: "Lesson",
+        chapter_title: "Chapter",
+        choices: [{ id: "a", text: "Choice A", is_correct: true }],
+        expected_output: "private expected answer",
+        xp_reward: "25",
+        max_attempts: 0,
+        order: "1",
+        test_cases: [{ expected_output: "private test" }],
+        solution_code: "private solution",
+      },
+      [{ id: "7", content: "Try reading the prompt carefully.", order: "1", reveals_solution: false, xp_penalty: "0" }],
+    );
+
+    expect(detail).toMatchObject({
+      id: 93,
+      expected_output: "",
+      choices: [{ id: "a", text: "Choice A" }],
+      hints: [{ id: 7, content: "Try reading the prompt carefully.", order: 1 }],
+    });
+    expect(detail.choices[0]).not.toHaveProperty("is_correct");
+    expect(detail).not.toHaveProperty("test_cases");
+    expect(detail).not.toHaveProperty("solution_code");
+  });
+
+  it("returns adjacent lessons correctly at course boundaries", () => {
+    const lessons = [{ id: 1 }, { id: 2 }, { id: 3 }];
+
+    expect(adjacentLessons(lessons, 1)).toEqual({
+      previous: null,
+      next: lessons[1],
+    });
+    expect(adjacentLessons(lessons, 2)).toEqual({
+      previous: lessons[0],
+      next: lessons[2],
+    });
+    expect(adjacentLessons(lessons, 3)).toEqual({
+      previous: lessons[1],
+      next: null,
+    });
+    expect(adjacentLessons(lessons, 99)).toEqual({ previous: null, next: null });
+  });
+
+  it("rejects malformed exercise detail IDs without querying the database", async () => {
+    const res = await app.request("/api/exercises/not-an-id/", {}, TEST_ENV);
+    expect(res.status).toBe(404);
+  });
+
+  it("serializes achievement rows with deployed schema fields", () => {
+    expect(serializeAchievement({
+      id: 12,
+      slug: "first-step",
+      title: "First Step",
+      description: "Complete a lesson",
+      icon: "star",
+      category: "course",
+      difficulty: "beginner",
+      xp_bonus: 50,
+      condition_type: "lesson_complete",
+      condition_value: "1",
+      how_to_earn: "Finish one lesson.",
+    })).toMatchObject({
+      id: 12,
+      slug: "first-step",
+      difficulty: "beginner",
+      difficulty_label: "Beginner",
+      how_to_earn: "Finish one lesson.",
+      earned: false,
+      progress: null,
+    });
+  });
   it("normalizes stored roles to the frontend role contract", () => {
     expect(normalizeRole("admin")).toBe("administrator");
     expect(normalizeRole("mentor")).toBe("instructor");

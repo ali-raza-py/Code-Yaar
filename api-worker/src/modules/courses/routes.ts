@@ -279,6 +279,51 @@ function lessonList(
   };
 }
 
+export function adjacentLessons(siblings: Row[], lessonId: number): {
+  previous: Row | null;
+  next: Row | null;
+} {
+  const index = siblings.findIndex((lesson) => num(lesson.id) === lessonId);
+  return {
+    previous: index > 0 ? siblings[index - 1] ?? null : null,
+    next: index >= 0 && index < siblings.length - 1 ? siblings[index + 1] ?? null : null,
+  };
+}
+
+export function serializeExerciseDetail(row: Row, hints: Row[]): Row {
+  return {
+    id: num(row.id),
+    title: row.title,
+    slug: row.slug,
+    exercise_type: row.exercise_type,
+    difficulty: row.difficulty,
+    language: row.language,
+    lesson_title: row.lesson_title,
+    chapter_title: row.chapter_title,
+    instructions: row.instructions ?? "",
+    context: row.context ?? "",
+    constraints: row.constraints ?? "",
+    expected_behavior: row.expected_behavior ?? "",
+    starter_code: row.starter_code ?? "",
+    expected_output: row.exercise_type === "output_prediction" ? "" : row.expected_output ?? "",
+    choices: asJsonArray(row.choices).map((choice) => ({
+      id: choice.id,
+      text: choice.text,
+    })),
+    xp_reward: num(row.xp_reward),
+    max_attempts: num(row.max_attempts),
+    order: num(row.order),
+    hints: hints.map((hint) => ({
+      id: num(hint.id),
+      content: hint.content ?? "",
+      order: num(hint.order),
+      reveals_solution: Boolean(hint.reveals_solution),
+      xp_penalty: num(hint.xp_penalty),
+    })),
+    textbook_reference: textbookReference(row),
+  };
+}
+
 function lessonDetail(
   row: Row,
   exercises: Row[],
@@ -1086,10 +1131,7 @@ courses.get("/lessons/:slug/", async (c) => {
 
   const progress = await loadProgressMap(sql, uid);
   const siblings = await loadCourseLessons(sql, courseId);
-  const index = siblings.findIndex((lesson) => num(lesson.id) === num(target.id));
-  const prev = index > 0 ? siblings[index - 1] ?? null : null;
-  const next =
-    index >= 0 && index < siblings.length - 1 ? siblings[index + 1] ?? null : null;
+  const { previous: prev, next } = adjacentLessons(siblings, num(target.id));
 
   const exerciseRows = await sql`
     SELECT e.id, e.title, e.slug, e.exercise_type, e.difficulty, e.language,
@@ -1136,10 +1178,7 @@ courses.get("/courses/:slug/lessons/:lessonSlug/", async (c) => {
 
   const progress = await loadProgressMap(sql, uid);
   const siblings = await loadCourseLessons(sql, courseId);
-  const index = siblings.findIndex((lesson) => num(lesson.id) === num(target.id));
-  const prev = index > 0 ? siblings[index - 1] ?? null : null;
-  const next =
-    index >= 0 && index < siblings.length - 1 ? siblings[index + 1] ?? null : null;
+  const { previous: prev, next } = adjacentLessons(siblings, num(target.id));
 
   const exerciseRows = await sql`
     SELECT e.id, e.title, e.slug, e.exercise_type, e.difficulty, e.language,
@@ -1304,6 +1343,45 @@ courses.post("/lessons/:id/complete/", requireAuth, async (c) => {
   } finally {
     await sql`SELECT pg_advisory_unlock(${uid}, ${lessonId})`;
   }
+});
+
+/** GET /exercises/:id/ - public, answer-safe exercise detail. */
+courses.get("/exercises/:id/", async (c) => {
+  const idParam = c.req.param("id") ?? "";
+  if (!/^\d+$/.test(idParam)) return c.json({ detail: "Not found." }, 404);
+  const id = Number(idParam);
+  if (!Number.isSafeInteger(id) || id <= 0) return c.json({ detail: "Not found." }, 404);
+
+  const sql = getSql(c.env);
+  const rows = await sql`
+    SELECT e.id, e.title, e.slug, e.exercise_type, e.difficulty, e.language,
+           e.instructions, e.context, e.constraints, e.expected_behavior,
+           e.starter_code, e.expected_output, e.choices, e.xp_reward,
+           e.max_attempts, e."order",
+           l.title AS lesson_title, ch.title AS chapter_title,
+           e.source_type, e.verification_status, e.textbook_board,
+           e.textbook_class, e.textbook_unit, e.textbook_topic, e.textbook_pages
+    FROM learning_exercise e
+    JOIN learning_lesson l ON l.id = e.lesson_id
+    JOIN learning_chapter ch ON ch.id = l.chapter_id
+    JOIN learning_course course ON course.id = ch.course_id
+    WHERE e.id = ${id}
+      AND e.is_active = true
+      AND l.is_active = true
+      AND course.is_active = true
+      AND course.is_published = true
+    LIMIT 1
+  `;
+  const exercise = rows[0];
+  if (!exercise) return c.json({ detail: "Not found." }, 404);
+
+  const hints = await sql`
+    SELECT id, content, "order", reveals_solution, xp_penalty
+    FROM learning_hint
+    WHERE exercise_id = ${id}
+    ORDER BY "order"
+  `;
+  return c.json(serializeExerciseDetail(exercise, hints));
 });
 
 /** POST /exercises/:id/run/ - execute learner code through the configured runner. */

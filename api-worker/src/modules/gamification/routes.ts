@@ -56,6 +56,28 @@ function paletteFor(category: string): { bg: string; accent: string; label: stri
   );
 }
 
+export function serializeAchievement(row: Row): Record<string, unknown> {
+  const category = String(row.category ?? "special");
+  const difficulty = String(row.difficulty ?? "beginner");
+  return {
+    id: num(row.id),
+    slug: row.slug,
+    title: row.title,
+    description: row.description ?? "",
+    icon: row.icon ?? "",
+    category,
+    category_label: paletteFor(category).label,
+    difficulty,
+    difficulty_label: difficulty.charAt(0).toUpperCase() + difficulty.slice(1),
+    how_to_earn: row.how_to_earn ?? "",
+    xp_bonus: num(row.xp_bonus),
+    earned: false,
+    earned_at: null,
+    level_label: levelLabel(num(row.xp_bonus)),
+    progress: null,
+  };
+}
+
 function badgeVerificationUrl(env: AppEnv["Bindings"], publicOrCredId: string): string {
   const base = (env.SITE_URL ?? env.FRONTEND_URL ?? "https://codeyaar.tech").replace(/\/+$/, "");
   return `${base}/verify/badge/${encodeURIComponent(publicOrCredId)}`;
@@ -113,23 +135,15 @@ gamification.get("/achievements/", async (c) => {
   const total = num(countRows[0]?.total);
 
   const rows = await sql`
-    SELECT id, slug, title, description, icon, category, xp_bonus, criteria
+    SELECT id, slug, title, description, icon, category, difficulty,
+           xp_bonus, condition_type, condition_value, how_to_earn
     FROM learning_achievement
     WHERE is_active = true
     ORDER BY title ASC
     LIMIT ${pageSize} OFFSET ${offset}
   `;
 
-  const results = rows.map((r: Row) => ({
-    id: num(r.id),
-    slug: r.slug,
-    title: r.title,
-    description: r.description ?? "",
-    icon: r.icon ?? "",
-    category: r.category,
-    xp_bonus: num(r.xp_bonus),
-    criteria: r.criteria ?? {},
-  }));
+  const results = rows.map((r: Row) => serializeAchievement(r));
 
   return c.json(paginate(c, total, results, pageQuery));
 });
@@ -139,23 +153,15 @@ gamification.get("/achievements/:slug/", async (c) => {
   const sql = getSql(c.env);
   const slug = c.req.param("slug");
   const rows = await sql`
-    SELECT id, slug, title, description, icon, category, xp_bonus, criteria
+    SELECT id, slug, title, description, icon, category, difficulty,
+           xp_bonus, condition_type, condition_value, how_to_earn
     FROM learning_achievement
     WHERE slug = ${slug} AND is_active = true
     LIMIT 1
   `;
   const r = rows[0];
   if (!r) return c.json({ detail: "Not found." }, 404);
-  return c.json({
-    id: num(r.id),
-    slug: r.slug,
-    title: r.title,
-    description: r.description ?? "",
-    icon: r.icon ?? "",
-    category: r.category,
-    xp_bonus: num(r.xp_bonus),
-    criteria: r.criteria ?? {},
-  });
+  return c.json(serializeAchievement(r));
 });
 
 /** GET /api/my-achievements/ — earned achievements for the signed-in user. */

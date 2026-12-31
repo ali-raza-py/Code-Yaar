@@ -26,6 +26,7 @@ const EDITOR_FILENAMES: Record<string, string> = {
 };
 
 type PageError = 'network' | 'not_found' | null;
+type ExerciseLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 /**
  * Run an API call, retrying once when the server cannot be reached at all.
@@ -55,6 +56,11 @@ function Workspace() {
   const [course, setCourse] = useState<Course | null>(null);
   const [lesson, setLesson] = useState<LessonDetail | null>(null);
   const [exerciseData, setExerciseData] = useState<ExerciseDetail | null>(null);
+  const [exerciseLoad, setExerciseLoad] = useState<{
+    exerciseId: number | null;
+    status: ExerciseLoadStatus;
+  }>({ exerciseId: null, status: 'idle' });
+  const [exerciseRetryCount, setExerciseRetryCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<PageError>(null);
   const [profileXp, setProfileXp] = useState<number | null>(null);
@@ -172,6 +178,7 @@ function Workspace() {
       .then((data) => {
         if (cancelled) return;
         setExerciseData(data);
+        setExerciseLoad({ exerciseId: currentExerciseId, status: 'ready' });
         setCode(data.starter_code ?? '');
         setOutput('');
         setResult(null);
@@ -182,15 +189,24 @@ function Workspace() {
         submitStartedAt.current = Date.now();
       })
       .catch(() => {
-        if (!cancelled) setNotice('Exercise details could not be loaded.');
+        if (!cancelled) setExerciseLoad({ exerciseId: currentExerciseId, status: 'error' });
       });
     return () => { cancelled = true; };
-  }, [currentExerciseId]);
+  }, [currentExerciseId, exerciseRetryCount]);
 
   // Derived: only show the loaded exercise while it belongs to the active lesson
-  // (replaces a synchronous clear-in-effect, keeping renders cascade-free).
+  // and selected exercise.
+  const exerciseLoadStatus =
+    currentExerciseId !== null && exerciseLoad.exerciseId === currentExerciseId
+      ? exerciseLoad.status
+      : currentExerciseId === null ? 'idle' : 'loading';
   const exercise =
-    exerciseData && lesson?.exercises.some((e) => e.id === exerciseData.id) ? exerciseData : null;
+    exerciseData &&
+    exerciseData.id === currentExerciseId &&
+    lesson?.exercises.some((e) => e.id === exerciseData.id) &&
+    exerciseLoadStatus === 'ready'
+      ? exerciseData
+      : null;
 
   // ── Profile XP (real, server-side) ────────────────────────────────────────
   useEffect(() => {
@@ -511,8 +527,50 @@ function Workspace() {
             </nav>
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-3">
-            {lesson?.prev_lesson && <Link href={`/learn/${course.slug}?lesson=${lesson.prev_lesson.slug}`} aria-label={`Previous lesson: ${lesson.prev_lesson.title}`} className="focus-ring inline-flex h-10 w-9 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground"><ChevronLeft aria-hidden="true" className="h-4 w-4" /></Link>}
-            {lesson?.next_lesson && <Link href={`/learn/${course.slug}?lesson=${lesson.next_lesson.slug}`} aria-label={`Next lesson: ${lesson.next_lesson.title}`} className="focus-ring inline-flex h-10 w-9 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground"><ChevronRight aria-hidden="true" className="h-4 w-4" /></Link>}
+            {lesson && (lesson.prev_lesson ? (
+              <Link
+                href={`/learn/${course.slug}?lesson=${lesson.prev_lesson.slug}`}
+                aria-label={`Previous lesson: ${lesson.prev_lesson.title}`}
+                title={`Previous: ${lesson.prev_lesson.title}`}
+                className="focus-ring inline-flex h-10 items-center justify-center gap-1 rounded-lg border border-border px-2 text-muted-foreground hover:bg-muted hover:text-foreground sm:px-2.5"
+              >
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                <span className="hidden text-xs font-medium sm:inline">Previous</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                aria-label="Previous lesson unavailable; this is the first lesson"
+                title="This is the first lesson"
+                className="inline-flex h-10 cursor-not-allowed items-center justify-center gap-1 rounded-lg border border-border px-2 text-muted-foreground/50 sm:px-2.5"
+              >
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                <span className="hidden text-xs font-medium sm:inline">Previous</span>
+              </button>
+            ))}
+            {lesson && (lesson.next_lesson ? (
+              <Link
+                href={`/learn/${course.slug}?lesson=${lesson.next_lesson.slug}`}
+                aria-label={`Next lesson: ${lesson.next_lesson.title}`}
+                title={`Next: ${lesson.next_lesson.title}`}
+                className="focus-ring inline-flex h-10 items-center justify-center gap-1 rounded-lg border border-border px-2 text-muted-foreground hover:bg-muted hover:text-foreground sm:px-2.5"
+              >
+                <span className="hidden text-xs font-medium sm:inline">Next</span>
+                <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                aria-label="Next lesson unavailable; this is the last lesson"
+                title="This is the last lesson"
+                className="inline-flex h-10 cursor-not-allowed items-center justify-center gap-1 rounded-lg border border-border px-2 text-muted-foreground/50 sm:px-2.5"
+              >
+                <span className="hidden text-xs font-medium sm:inline">Next</span>
+                <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              </button>
+            ))}
             {xpAnimation && <XPBadge amount={xpAnimation} />}
             <span className="inline-flex items-center gap-1 rounded-pill bg-cta/10 px-2 py-1 text-xs font-semibold text-[var(--difficulty-easy)] sm:px-2.5 sm:text-sm">
               <span aria-hidden>⚡</span> {profileXp !== null ? `${profileXp.toLocaleString()} XP` : user ? '—' : 'Sign in'}
@@ -604,7 +662,21 @@ function Workspace() {
             className={`flex min-h-0 min-w-0 flex-col overflow-hidden editor-surface ${isDesktop ? 'shrink-0' : mobilePane === 'workspace' ? 'h-full flex-1' : 'hidden'}`}
             style={isDesktop ? { width: `calc(${rightPanePct}% - 3px)` } : undefined}
           >
-            {exercise ? (
+            {exerciseLoadStatus === 'error' ? (
+              <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                <p className="text-sm text-white/75">Exercise details could not be loaded.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExerciseLoad({ exerciseId: currentExerciseId, status: 'loading' });
+                    setExerciseRetryCount((count) => count + 1);
+                  }}
+                  className="focus-ring inline-flex min-h-10 items-center rounded-md border border-[var(--overlay-border)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--overlay-hover)]"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : exercise ? (
               <>
                 {exerciseSummaries.length > 1 && (
                   <div

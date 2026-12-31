@@ -970,7 +970,10 @@ registerCrudRoutes(admin, {
   table: "learning_achievement",
   orderBy: "title ASC",
   searchColumns: ["title", "slug"],
-  writableColumns: ["title", "slug", "description", "icon", "category", "xp_bonus", "criteria", "is_active"],
+  writableColumns: [
+    "title", "slug", "description", "icon", "category", "difficulty",
+    "xp_bonus", "condition_type", "condition_value", "how_to_earn", "is_active",
+  ],
 });
 
 registerCrudRoutes(admin, {
