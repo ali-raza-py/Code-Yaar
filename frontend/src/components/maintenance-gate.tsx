@@ -29,16 +29,21 @@ export function MaintenanceGate({ children }: { children: React.ReactNode }) {
         });
     };
     loadStatus();
-    const interval = window.setInterval(loadStatus, 15000);
+    const interval = window.setInterval(loadStatus, 60000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") loadStatus();
+    };
     const onStatusChange = (event: Event) => {
       const next = (event as CustomEvent<PlatformStatus>).detail;
       if (next) setStatus(next);
     };
     window.addEventListener("maintenance-status-changed", onStatusChange);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener("maintenance-status-changed", onStatusChange);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
 

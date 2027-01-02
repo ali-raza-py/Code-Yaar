@@ -18,9 +18,20 @@ export interface MaintenanceSnapshot {
   estimated_return_time: string | null;
 }
 
+let maintenanceCache:
+  | { expiresAt: number; value: MaintenanceSnapshot }
+  | null = null;
+
+const MAINTENANCE_CACHE_TTL_MS = 15_000;
+
 export async function fetchMaintenanceSnapshot(
   env: AppEnv["Bindings"],
 ): Promise<MaintenanceSnapshot> {
+  const now = Date.now();
+  if (maintenanceCache && maintenanceCache.expiresAt > now) {
+    return maintenanceCache.value;
+  }
+
   try {
     const sql = getSql(env);
     const rows = await sql`
@@ -30,27 +41,30 @@ export async function fetchMaintenanceSnapshot(
       LIMIT 1
     `;
     const row = rows[0];
-    if (!row) {
-      return {
-        is_enabled: false,
-        maintenance_message: "",
-        estimated_return_time: null,
-      };
-    }
-    return {
-      is_enabled: Boolean(row.is_enabled),
-      maintenance_message: String(row.maintenance_message ?? ""),
-      estimated_return_time: row.estimated_return_time
-        ? new Date(row.estimated_return_time).toISOString()
-        : null,
-    };
+    const value = row
+      ? {
+          is_enabled: Boolean(row.is_enabled),
+          maintenance_message: String(row.maintenance_message ?? ""),
+          estimated_return_time: row.estimated_return_time
+            ? new Date(row.estimated_return_time).toISOString()
+            : null,
+        }
+      : {
+          is_enabled: false,
+          maintenance_message: "",
+          estimated_return_time: null,
+        };
+    maintenanceCache = { expiresAt: now + MAINTENANCE_CACHE_TTL_MS, value };
+    return value;
   } catch {
     // Fail open on transient DB errors during maintenance check so health/auth aren't masked.
-    return {
+    const value = {
       is_enabled: false,
       maintenance_message: "",
       estimated_return_time: null,
     };
+    maintenanceCache = { expiresAt: now + MAINTENANCE_CACHE_TTL_MS, value };
+    return value;
   }
 }
 

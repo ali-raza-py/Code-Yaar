@@ -14,7 +14,7 @@ import { CourseSkeleton } from '@/components/learning/course-skeleton';
 
 const CourseRow = React.memo(function CourseRow({ course }: { course: Course }) {
   return (
-    <Link key={course.id} href={`/courses/${course.slug}`} prefetch className="group overflow-hidden rounded-[var(--radius-card)] border border-[#334155] bg-[#0f172a] text-[#f8fafc] transition-[border-color,box-shadow] duration-200 hover:border-primary/30 hover:shadow-[var(--shadow-1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <Link key={course.id} href={`/courses/${course.slug}`} prefetch={false} className="group overflow-hidden rounded-[var(--radius-card)] border border-[#334155] bg-[#0f172a] text-[#f8fafc] transition-[border-color,box-shadow] duration-200 hover:border-primary/30 hover:shadow-[var(--shadow-1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <div className="h-1.5 bg-primary/80" />
       <div className="p-5">
         <div className="flex items-center justify-between text-xs font-medium uppercase tracking-wide text-[#94a3b8]">

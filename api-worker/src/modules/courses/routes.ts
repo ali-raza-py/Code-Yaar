@@ -167,27 +167,51 @@ async function loadProgressMap(sql: Sql, userId: number | null): Promise<Map<num
   return map;
 }
 
-async function loadExerciseCounts(sql: Sql): Promise<Map<number, number>> {
+async function loadExerciseCounts(sql: Sql, courseId?: number): Promise<Map<number, number>> {
   const map = new Map<number, number>();
-  const rows = await sql`
-    SELECT lesson_id, count(*)::int AS n
-    FROM learning_exercise
-    WHERE is_active = true
-    GROUP BY lesson_id
-  `;
+  const rows = courseId
+    ? await sql`
+        SELECT e.lesson_id, count(*)::int AS n
+        FROM learning_exercise e
+        JOIN learning_lesson l ON l.id = e.lesson_id
+        JOIN learning_chapter ch ON ch.id = l.chapter_id
+        WHERE ch.course_id = ${courseId}
+          AND ch.is_active = true
+          AND l.is_active = true
+          AND e.is_active = true
+        GROUP BY e.lesson_id
+      `
+    : await sql`
+        SELECT lesson_id, count(*)::int AS n
+        FROM learning_exercise
+        WHERE is_active = true
+        GROUP BY lesson_id
+      `;
   for (const row of rows) map.set(num(row.lesson_id), num(row.n));
   return map;
 }
 
-async function loadFinalAssessmentChapterIds(sql: Sql): Promise<Set<number>> {
-  const rows = await sql`
-    SELECT DISTINCT l.chapter_id
-    FROM learning_exercise e
-    JOIN learning_lesson l ON l.id = e.lesson_id
-    WHERE e.is_final_assessment = true
-      AND e.is_active = true
-      AND l.is_active = true
-  `;
+async function loadFinalAssessmentChapterIds(sql: Sql, courseId?: number): Promise<Set<number>> {
+  const rows = courseId
+    ? await sql`
+        SELECT DISTINCT l.chapter_id
+        FROM learning_exercise e
+        JOIN learning_lesson l ON l.id = e.lesson_id
+        JOIN learning_chapter ch ON ch.id = l.chapter_id
+        WHERE ch.course_id = ${courseId}
+          AND e.is_final_assessment = true
+          AND e.is_active = true
+          AND l.is_active = true
+          AND ch.is_active = true
+      `
+    : await sql`
+        SELECT DISTINCT l.chapter_id
+        FROM learning_exercise e
+        JOIN learning_lesson l ON l.id = e.lesson_id
+        WHERE e.is_final_assessment = true
+          AND e.is_active = true
+          AND l.is_active = true
+      `;
   return new Set(rows.map((row) => num(row.chapter_id)));
 }
 
@@ -238,6 +262,20 @@ async function loadCourseLessons(sql: Sql, courseId: number): Promise<Row[]> {
   return sql`
     SELECT ${sql.unsafe(LESSON_COLUMNS)}
     ${sql.unsafe(LESSON_FROM)}
+    WHERE ch.course_id = ${courseId}
+      AND ch.is_active = true
+      AND l.is_active = true
+    ORDER BY ch."order", l."order"
+  `;
+}
+
+/** Lightweight course outline: no lesson bodies, media URLs or textbook metadata. */
+async function loadCourseOutlineLessons(sql: Sql, courseId: number): Promise<Row[]> {
+  return sql`
+    SELECT l.id, l.title, l.slug, l.content_type, l."order",
+           l.duration_minutes, l.xp_reward, l.chapter_id
+    FROM learning_lesson l
+    JOIN learning_chapter ch ON ch.id = l.chapter_id
     WHERE ch.course_id = ${courseId}
       AND ch.is_active = true
       AND l.is_active = true
@@ -756,20 +794,28 @@ courses.get("/courses/:slug/", async (c) => {
   if (!card) return c.json({ detail: "Not found." }, 404);
   const courseId = num(card.id);
 
-  const progress = await loadProgressMap(sql, uid);
-  const exerciseCounts = await loadExerciseCounts(sql);
-  const finalAssessmentIds = await loadFinalAssessmentChapterIds(sql);
-  const lessons = await loadCourseLessons(sql, courseId);
-  const exercisesByLesson = await loadExercisesForCourse(sql, courseId);
-
-  const chapterRows = await sql`
-    SELECT id, title, slug, description, "order", xp_reward,
-           source_type, verification_status, textbook_board, textbook_class,
-           textbook_unit, textbook_topic, textbook_pages
-    FROM learning_chapter
-    WHERE course_id = ${courseId} AND is_active = true
-    ORDER BY "order", id
-  `;
+  const [progress, exerciseCounts, finalAssessmentIds, lessons, chapterRows, resources] =
+    await Promise.all([
+      loadProgressMap(sql, uid),
+      loadExerciseCounts(sql, courseId),
+      loadFinalAssessmentChapterIds(sql, courseId),
+      loadCourseOutlineLessons(sql, courseId),
+      sql`
+        SELECT id, title, slug, description, "order", xp_reward,
+               source_type, verification_status, textbook_board, textbook_class,
+               textbook_unit, textbook_topic, textbook_pages
+        FROM learning_chapter
+        WHERE course_id = ${courseId} AND is_active = true
+        ORDER BY "order", id
+      `,
+      sql`
+        SELECT id, title, description, resource_type, file_url, file_name,
+               file_size_bytes, "order"
+        FROM learning_resource
+        WHERE course_id = ${courseId}
+        ORDER BY "order", id
+      `,
+    ]);
 
   const lessonsByChapter = new Map<number, Row[]>();
   for (const lesson of lessons) {
@@ -788,14 +834,6 @@ courses.get("/courses/:slug/", async (c) => {
       finalAssessmentIds,
     ),
   );
-
-  const resources = await sql`
-    SELECT id, title, description, resource_type, file_url, file_name,
-           file_size_bytes, "order"
-    FROM learning_resource
-    WHERE course_id = ${courseId}
-    ORDER BY "order", id
-  `;
 
   let enrollment: Row | undefined;
   let totalLessons = 0;

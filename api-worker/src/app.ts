@@ -56,6 +56,7 @@ app.get("/api/health/ready/", async (c) => {
 /** Public platform maintenance status (exempt from maintenance block). */
 app.get("/api/platform/status/", async (c) => {
   const snapshot = await fetchMaintenanceSnapshot(c.env);
+  c.header("Cache-Control", "public, max-age=15");
   return c.json({
     maintenance_mode: snapshot.is_enabled,
     maintenance_message: snapshot.maintenance_message,
